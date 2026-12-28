@@ -1,0 +1,84 @@
+# Big Beagle
+
+A network and program monitor for **Tower Networking Inc.** Open Big Beagle on the primary MobileOS computer to find saturated links, compare program output across servers, and see what happened while you were working on another floor.
+
+**[Download the latest release](https://github.com/abesto/tni-big-beagle/releases/latest)** · [Report an issue](https://github.com/abesto/tni-big-beagle/issues)
+
+| Fleet | Links ranked by saturation | Programs by host | Device history |
+| --- | --- | --- | --- |
+| ![Fleet](docs/screenshots/fleet.png) | ![Links](docs/screenshots/links.png) | ![Programs](docs/screenshots/programs.png) | ![Device](docs/screenshots/device.png) |
+
+These screenshots show the test build. The release moves program load and utilization ahead of raw output on server dashboards.
+
+## Install
+
+Big Beagle 0.1.0 targets Tower Networking Inc. 0.14.4 and [LuaJIT Support](https://github.com/treefarmer741/Tower-Networking-Inc-modding-kit) 0.2.1. Back up your save before trying this early release.
+
+1. Close the game. Download `big-beagle-0.1.0.zip` from the release assets. GitHub's automatic source archives have a different folder layout.
+2. Extract the ZIP into `%APPDATA%\Godot\app_userdata\Tower Networking Inc\mods` on Windows. The manifest should be at `mods\big-beagle\mod.jsonc`. When upgrading, replace the previous `big-beagle` folder.
+3. Enable LuaJIT Support and Big Beagle in Mod Manager. If you used a development build, select the new version when updating the preset.
+4. Load a save and let the simulation run. Open the primary computer and scroll to **Big Beagle**. Sampling continues when you quit the app.
+
+Big Beagle reads simulation counters directly. It works on disconnected devices and needs no collector server, network bandwidth or Rocket Store purchase.
+
+## Find a bottleneck
+
+Start in **Network**, select **Links**, and sort by **Full**. A link at 30% right now may have hit capacity repeatedly over the last hour. Change **Range** to compare 1 hour, 3 hours, 12 hours, 1 day or 1 week of game time. The order stays stable as readings change. Click **Refresh** to sort again.
+
+| Column | What it measures |
+| --- | --- |
+| Trav/tick | Traversals used in a tick and installed capacity |
+| Net | Used traversals as a percentage of capacity |
+| Util | Program output as a percentage of its rated output |
+| Peak | Highest observed utilization in the selected range |
+| Full | Five-minute slots that reached 100% at least once, divided by observed slots |
+
+For example, **Full 3/12** means three of twelve observed slots hit capacity. A single spike is enough to mark a slot. An asterisk indicates partial coverage. Hover over the peak to check how much data was available.
+
+Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
+
+## Compare two devices
+
+Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, the charts share a time window and scale. **Metrics** lets you search for ports, programs and other counters. Hover over a reading or bar for context.
+
+Charts cover 4, 8 or 24 in-game hours. Each bar shows the peak over 5, 10 or 30 minutes respectively. A gap means no observation. A baseline mark means zero. Chart averages and percentiles summarize five-minute peaks.
+
+## Sampling and saves
+
+- **Scan** refreshes the inventory. **Status** shows the queue, polling interval and estimated reads. When a five-minute slot passes faster than the worker can inspect the fleet, **By slot** reduces repeat sampling and spaces out background detail reads. Brief peaks can be missed. To check the impact on game speed, use **Status → Pause sampling**, then **Resume sampling**. This leaves a gap in history.
+- **old** indicates a stale reading. **--** means a value is unavailable.
+- Each save retains dashboard settings and up to four hours of selected readings, limited to 256 KiB, 256 targets and eight series per target. Longer ranges fill as you play. Matching uses hardware address and model for devices and descriptions for links. Ambiguous matches are skipped.
+
+## Build and test
+
+Use Python 3.13 from the repository root. Building requires only the standard library.
+
+```sh
+python build.py
+```
+
+The installable archive is written to `dist/big-beagle-0.1.0.zip`. The builder packages the Lua source and manifest from `mod/` with this README, its screenshots and the license.
+
+For tests, install the pinned LuaJIT binding in a virtual environment and run the suite against the built ZIP.
+
+```sh
+python -m pip install --only-binary=:all: -r tests/requirements.txt
+python tests/run.py
+```
+
+The tests run the packaged entry point against a mock Godot bridge. They cover dashboard interactions, disappearing devices, persistence and a 107-target workload. Check the launcher, save reload and shutdown in the game before publishing.
+
+## Release
+
+Update the version in `mod/mod.jsonc`, the startup message in `mod/lib/ui.lua` and the version examples above. Commit and push the changes. Once tests pass, push a matching tag.
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The release workflow checks the tag against the manifest, rebuilds the ZIP, runs the tests and attaches the tested ZIP to a GitHub release.
+
+## License
+
+Big Beagle's original code is available under the [Zero-Clause BSD license](LICENSE). This is an unofficial mod. Tower Networking Inc. and its game assets belong to their respective owners. Game screenshots are excluded from the code license.

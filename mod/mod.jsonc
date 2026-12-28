@@ -1,0 +1,27 @@
+{
+  "id": "big-beagle",
+  "name": "Big Beagle",
+  "version": "0.1.0",
+  "authors": [
+    "abesto"
+  ],
+  "description": [
+    "[font_size=22]Find the bottleneck in your tower.[/font_size]",
+    "Open Big Beagle on the primary MobileOS computer. Sampling starts when the simulation runs and continues after you close the app.",
+    "[b]Network[/b] shows how many traversals each router, switch, server or link uses per tick. Sort by current use, peak use or the number of five-minute slots that hit capacity. Choose a range from one hour to one week.",
+    "[b]Programs[/b] groups programs by host. Open a server to see load where available, then output utilization. Switch to a flat list to rank individual programs.",
+    "[b]History[/b] shows 4, 8 or 24 hours of in-game activity. Pin a device to compare the same metric on another device. Hover over a bar for the time and peak.",
+    "Settings and up to four hours of selected history are stored in your save. Faster simulation speeds can leave gaps. Big Beagle reads counters directly, even on disconnected devices, and uses no network bandwidth.",
+    "Requires LuaJIT Support. Back up your save before enabling this early release."
+  ],
+  "links": {
+    "github": "https://github.com/abesto/tni-big-beagle",
+    "issues": "https://github.com/abesto/tni-big-beagle/issues"
+  },
+  "dependencies": {
+    "tower-networking-inc": "~0.14.4",
+    "luajit-support": "~0.2.1"
+  },
+  "dependencies_optional": {},
+  "incompatibilities": {}
+}

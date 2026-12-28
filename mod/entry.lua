@@ -1,0 +1,172 @@
+-- An early build faulted in LuaJIT's trace exit handler. Use the interpreter
+-- in this mod's private Lua state; the host still supplies the LuaJIT bridge.
+if jit and jit.off then pcall(jit.off) end
+local config=require("lib.config")
+local s=require("lib.state")
+local ui=s.ui
+local bridge=require("lib.bridge")
+local get=bridge.get
+local call=bridge.call
+local log=bridge.log
+local stopGC=bridge.stopGC
+local settle=bridge.settle
+local queue=require("lib.queue")
+local resetWorker=queue.resetWorker
+local sampling=require("lib.sampling")
+local scan=sampling.scan
+local minute=sampling.minute
+local display=require("lib.ui")
+local persistence=require("lib.persistence")
+
+local pendingImport
+local function clearWorld()
+    for k in pairs(ui) do ui[k]=nil end
+    for k in pairs(s) do if k~="ui" then s[k]=nil end end
+    s.reads=0
+end
+local function attach()
+    local generation=s.generation
+    local function exiting()
+        if not s.active or s.generation~=generation then return end
+        stopGC()
+        log("world exiting; stopping worker")
+        clearWorld()
+        settle()
+    end
+    local result=call(s.world,"connect","tree_exiting",Callable.create(exiting))
+    s.hooked=result==0
+    log("world exit hook "..tostring(result))
+end
+local function tick()
+    s.reads=0
+    s.deviceList,s.linkList=nil,nil
+    s.world=call(ModApiV1,"get_game_world")
+    if not s.world then
+        if s.minute then clearWorld() end
+        return
+    end
+    s.tick=s.tick+1
+    if not s.hooked and (s.tick==1 or s.tick%120==0) then attach() end
+    local now=minute()
+    if not now then
+        if s.minute then
+            log("clock gone; stopping collection")
+            display.cleanup()
+            clearWorld()
+        elseif s.tick==60 then log("waiting for game clock") end
+        return
+    end
+    if now~=s.minute then
+        s.dirty=true
+        if s.minute and now<s.minute then
+            s.byID,s.targets,s.scan,s.pendingHistory={},{},nil,nil
+            resetWorker()
+            s.waiting,s.pin,s.refresh=nil,nil,true
+            scan()
+        end
+        s.minute,s.slot=now,math.floor(now/5)
+    end
+    if not s.scan and (#s.targets==0 or s.waiting) and s.tick%120==0 then scan() end
+    local drawing=ui.ready and ui.open and s.tick%10==0 and s.dirty
+    local tinting=ui.ready and ui.open and ui.colorQ[ui.colorAt]~=nil
+    if not s.paused then
+        queue.worker((drawing or ui.job and not ui.ready) and 135 or (tinting and 30 or 0),sampling)
+    end
+    s.workerReads=s.reads
+    if s.target and s.byID[s.target.key]~=s.target then
+        display.backToFleet()
+        display.render()
+    end
+    if not ui.ready and not ui.failed then
+        if not ui.job then
+            local os=get(s.world,"mobile_os_cvl")
+            local screen=get(os,"screen")
+            if not screen then
+                if s.tick==1 or s.tick==120 then log("waiting for mobile_os_cvl.screen") end
+                return
+            end
+            log("computer screen "..tostring(get(screen,"name")))
+            ui.job=coroutine.create(function() display.mount(screen) end)
+        end
+        local ok,err=coroutine.resume(ui.job)
+        if not ok then
+            log("mount failed: "..tostring(err))
+            display.cleanup()
+            ui.failed=true
+        end
+    elseif ui.ready and ui.open and s.tick%10==0 then
+        if s.mode~="chart" then display.layout() end
+        if s.mode~="chart" and s.query~=ui.search.text then
+            s.query,s.page,s.refresh,s.dirty=ui.search.text,1,true,true
+        end
+        if s.dirty then display.render() else display.diagnostics() end
+    end
+    if ui.ready and s.tick%3==0 then display.syncApp() end
+    if ui.ready and ui.open then
+        if ui.restoreScroll then
+            ui.tableScroll.scroll_vertical=ui.restoreScroll
+            ui.restoreScroll=nil
+        end
+        display.flushColors()
+    end
+end
+
+function on_game_state_ready()
+    stopGC()
+    if s.active then display.cleanup() end
+    clearWorld()
+    s.active,s.generation,s.callbacks,s.tick=true,{},{},0
+    s.targets,s.byID,s.fields={},{},{}
+    s.page,s.pages=1,1
+    s.mode,s.key,s.pageSize="fleet",config.BW,16
+    if pendingImport then
+        persistence.apply(pendingImport)
+        pendingImport=nil
+    else persistence.defaults() end
+    resetWorker()
+    scan()
+    log("ready; JIT "..tostring(jit and jit.status and jit.status()))
+    settle()
+end
+function on_game_tick(delta)
+    if not s.active then return end
+    stopGC()
+    local ok,err=pcall(tick)
+    s.deviceList,s.linkList,s.world=nil,nil,nil
+    if not ok then
+        log("stopped: "..tostring(err))
+        display.cleanup()
+        clearWorld()
+    end
+    settle()
+end
+
+function on_save_import(data)
+    stopGC()
+    local ok,save=pcall(persistence.decode,data)
+    if not ok then
+        log("save read failed: "..tostring(save))
+        save={prefs="",payload=""}
+    end
+    if s.active then
+        persistence.apply(save)
+        s.byID,s.targets,s.scan={},{},nil
+        s.list,s.groups,s.origin,s.target,s.pin=nil,nil,nil,nil,nil
+        s.minute,s.slot,s.mode,s.page=nil,nil,"fleet",1
+        s.refresh,s.dirty=true,true
+        if ui.ready then display.browse("fleet") end
+        resetWorker()
+        scan()
+    else
+        pendingImport=save
+    end
+    settle()
+end
+
+function on_save_export(data)
+    if not s.active then return end
+    stopGC()
+    local ok,err=pcall(persistence.export,data)
+    if not ok then log("save write failed: "..tostring(err)) end
+    settle()
+end

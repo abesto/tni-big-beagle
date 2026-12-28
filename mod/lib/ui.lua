@@ -1,0 +1,1220 @@
+local s=require("lib.state")
+local ui=s.ui
+local config=require("lib.config")
+local MAX_ROWS=config.MAX_ROWS
+local W=config.W
+local BW=config.BW
+local horizons=config.horizons
+local bridge=require("lib.bridge")
+local log=bridge.log
+
+local try=bridge.try
+local get=bridge.get
+local call=bridge.call
+local count=bridge.count
+local at=bridge.at
+local num=bridge.num
+local fmt=bridge.fmt
+local wrap=bridge.wrap
+local id=bridge.id
+local bind=bridge.bind
+local history=require("lib.history")
+local chart=history.chart
+local recent=history.recent
+local value=history.value
+local sampling=require("lib.sampling")
+local scan=sampling.scan
+local function choose(t)
+    if not t or s.byID[t.key]~=t then return end
+    s.target=t
+    s.mode="chart"
+    if not t.series[s.key] then s.key=t.series[BW] and BW or t.names[1] or BW end
+    s.dirty=true
+end
+local stamp=sampling.stamp
+local TR,CAP,CPU,MEM="Traversals / tick","Capacity / tick","CPU allocation %","Memory %"
+local PEAK="Peak"
+-- Column order is part of the v1 save format.
+local columns={
+    {key="Device", label="Name", width=0, minWidth=0,
+     program="Program / host", programKey="Device",
+     programTip="One running program on one host. Click for history.\nSearch by program, model or address."},
+    {key=TR, label="Trav/tick", width=82, minWidth=315,
+     program="Out/tick", programKey="output",
+     programTip="Units produced last tick / nominal units per tick.\nA dash means no fixed rate is known."},
+    {key=BW, label="Net", width=54, minWidth=0,
+     program="Util", programKey="util",
+     programTip="Last-tick output / nominal production x 100.\nA full reserve or missing input can lower output.\nThis is not CPU load or request demand."},
+    {key=PEAK, label="Peak", width=53, minWidth=375,
+     program="Peak", programKey="Peak",
+     programTip="Highest output utilization observed across\nthe selected range."},
+    {key="Full", label="Full", width=78, minWidth=430,
+     program="Full", programKey="Full",
+     programTip="Slots reaching nominal output / observed slots\nin the selected window. A single spike counts once."},
+    {key="Wasted / tick", label="Waste", width=68, minWidth=505,
+     program="Net", programKey="network",
+     programTip="Host bandwidth used / installed capacity x 100."}
+}
+local function ratio(t,a,b)
+    return fmt(value(t,a)).." / "..fmt(value(t,b))
+end
+local function percent(v)
+    if not num(v) then return "--" end
+    if v>99 and v<100 then return ">99%" end
+    if v>0 and v<1 then return "<1%" end
+    return string.format("%.0f%%",v)
+end
+local function context(t,key)
+    for _,p in ipairs(t.programs or {}) do
+        if key==p.utilKey or key==p.outKey then
+            return fmt(value(t,p.outKey)).." / "..fmt(p.rate).." output per tick   |   "..percent(value(t,p.utilKey)).." of nominal"
+        end
+    end
+    if key==BW or key==TR or key==CAP or key=="Wasted / tick" or key:find("^Link ") then
+        return ratio(t,TR,CAP).." traversals/tick   |   "..percent(value(t,BW)).." used"
+    elseif key==CPU or key:find("cpu_load") or key:find("total_cpu") then
+        return "Host CPU allocated   "..ratio(t,"Device cpu_load","Device total_cpu_capacity")
+    elseif key==MEM then
+        return "Memory used   "..ratio(t,"Memory used","Memory capacity")
+    elseif key:find("produced_last_tick") then return "Output last tick   |   "..fmt(value(t,"Running programs")).." running programs"
+    elseif key:find("^USE ") then return "Available units in the device reserve"
+    elseif key:find("/ sample") then return "Counter change since last port read (variable interval)"
+    elseif key:find("current_load") then return "Raw controller reading   |   Meaning unconfirmed"
+    elseif key:find("power_load") then return "Device power load (W)"
+    elseif key:find("Memory ") then return ratio(t,"Memory used","Memory capacity").." memory units"
+    else return t.kind.."   |   "..fmt(value(t,"Running programs")).." running programs" end
+end
+local function stale(t,key)
+    return t.lastSeen and t.lastSeen[key] and value(t,key)==nil
+end
+local function freshness(t,key)
+    local at=t.lastSeen and t.lastSeen[key]
+    if not at then return "No observation" end
+    return (stale(t,key) and "Stale. Last reading " or "Read ")..stamp(at)
+end
+local function metricValue(t,key)
+    if stale(t,key) then return "old" end
+    if key==TR then return ratio(t,TR,CAP) end
+    if key=="Device cpu_load" then return ratio(t,key,"Device total_cpu_capacity") end
+    if key=="Memory used" then return ratio(t,key,"Memory capacity") end
+    local v=value(t,key)
+    if key:find("%%") then return percent(v) end
+    return fmt(v)
+end
+local function dim(o,k)
+    local v=get(get(o,"size"),k)
+    if num(v) and v>0 then return v end
+end
+local function layout()
+    local w=dim(ui.panel,"x") or 400
+    local h=dim(ui.tableScroll,"y") or math.max(80,(dim(ui.panel,"y") or 500)-220)
+    local row=dim(ui.rows[1].line,"y") or 28
+    local gap=call(ui.tableBox,"get_theme_constant","separation") or 4
+    local fit=math.max(1,math.min(MAX_ROWS,math.floor((h+gap)/(row+gap))))
+    local lines=s.manual or fit
+    if s.pageSize~=lines then
+        s.page=math.floor((s.page-1)*s.pageSize/lines)+1
+        s.pageSize,s.refresh,s.dirty=lines,true,true
+    end
+    local width=dim(ui.tableScroll,"x") or w-20
+    local signature=math.floor(width).."/"..lines
+    if ui.signature~=signature then
+        ui.signature=signature
+        ui.mask={}
+        for i,col in ipairs(columns) do ui.mask[i]=width>=col.minWidth end
+        ui.statusButton.visible=true
+        ui.reorder.visible=w>=360
+        ui.compact=w<350
+        s.dirty=true
+    end
+    if not ui.mask[s.sort] then
+        s.sort,s.desc,s.refresh,s.dirty=3,true,true,true
+    end
+end
+local tips={
+    [BW]="Share of traversal capacity used last tick.\nUsed / installed capacity x 100.\n25 of 28 traversals is 89.3%.\nAmber from 90%, coral at capacity.",
+    [TR]="Traversal units used last device tick / capacity.\nThese are game traffic units, not bytes per second.",
+    [CAP]="Installed traversal capacity per device tick.\nA Tower Link uses its own installed capacity.",
+    ["Wasted / tick"]="Traversal units the game flags as wasted last tick.\nIrrelevant traffic reaching other devices can waste\nbandwidth. Exact counter rules are unconfirmed.\nThis does not measure spare capacity.",
+    [CPU]="CPU assigned to programs / host CPU capacity.\nThis allocation can stay fixed as traffic changes.",
+    [MEM]="Used memory / total memory x 100.\nProgram allocations can remain constant.",
+    ["Memory used"]="Memory occupied on this device / total capacity.",
+    ["Memory capacity"]="Total memory available to this device.",
+    ["Device total_cpu_capacity"]="Total CPU units available on the host.",
+    ["Device power_load"]="Power load reported by the device in watts.",
+    ["Device current_load"]="Raw current_load field. It has matched power\nload on tested routers. Its meaning is unconfirmed.",
+    ["Running programs"]="Number of entries in the running program list.",
+    ["Link day high"]="Highest reported traversal count for this game day.",
+    ["Link average / tick"]="Game-reported average traversals per tick.",
+    ["Link average ratio"]="Game-reported average link load ratio, shown raw.",
+    ["Link peak ratio"]="Game-reported peak link load ratio, shown raw.",
+    [PEAK]="Highest observed bandwidth percentage in the\nselected range.",
+    Full="Five-minute slots reaching 100% / observed slots\nin the selected window. A brief spike counts once.\nThis is not time spent at capacity.",
+    Device="Click a device to open its dashboard.\nHover over its name for the complete identifier."
+}
+local function tip(key)
+    if tips[key] then return tips[key] end
+    if key:find("output %%") then return columns[3].programTip end
+    if key:find("^USE ") then return "Units currently held in this device's reserve.\nThis is a stock, not a production rate." end
+    if key:find("produced_last_tick") then return "Units this program produced last tick.\nConsumed or served requests may differ." end
+    if key:find("/ sample") then
+        return (key:find(" tx ") and "Transmitted" or "Received").." counter increase since the last port read.\nSampling intervals vary. A reset leaves a gap."
+    end
+    if key:find(" process_load$") then return "Raw game counter for program load. Units are game-defined." end
+    if key:find("cpu_load") then return "CPU units assigned to the program or host.\nThis does not measure traffic or request rate." end
+    if key:find("gpu_load") then return "Reported GPU load in game units.\nThe value may reflect a fixed allocation." end
+    return "Raw game counter: "..key.."\nUnits and interpretation have not been verified."
+end
+local statsTip="Now = latest reading. Peak = highest observed value.\nAvg and P95 use five-minute maxima. P95 is the\nvalue at or below which 95% of these maxima fall.\nGaps are missing data. A baseline mark means zero."
+local function hint(o,text)
+    if ui.hints[o]~=text then
+        o.tooltip_text=text
+        o.mouse_filter=1
+        ui.hints[o]=text
+    end
+end
+-- The sorted first member ranks each host. Pack whole hosts onto a page.
+-- A group larger than the page setting gets a scrollable page of its own.
+local function hostPages(list,limit)
+    local groups,byHost={},{}
+    for _,program in ipairs(list) do
+        local host=program.host
+        if not byHost[host] then
+            byHost[host]={}
+            groups[#groups+1]=byHost[host]
+        end
+        local g=byHost[host]
+        g[#g+1]=program
+    end
+    local page={}
+    local pages={page}
+    for _,g in ipairs(groups) do
+        if #page>0 and #page+1+#g>limit then
+            page={}
+            pages[#pages+1]=page
+        end
+        local host=g[1].host
+        page[#page+1]={heading=true,host=host,title=host.title,short=host.short,count=#g}
+        for _,program in ipairs(g) do page[#page+1]=program end
+    end
+    return pages,#groups
+end
+local function rebuild()
+    local list={}
+    local metrics=s.mode=="metrics"
+    local query=(ui.search.text or ""):lower()
+    local source=metrics and (s.target and s.target.names or {}) or s.targets
+    if s.programs and not metrics then
+        s.loadColumn=false
+        source={}
+        for _,host in ipairs(s.targets) do
+            for _,p in ipairs(host.programs or {}) do
+                if p.hasLoad or p.hasOutput or s.includeAll then source[#source+1]=p end
+            end
+        end
+    end
+    s.total=#source
+    for _,item in ipairs(source) do
+        local title=metrics and item or item.title
+        local match=metrics or s.filter=="All" or item.kind==s.filter
+            or (s.filter=="Network" and item.kind~="Servers")
+        if match and title:lower():find(query,1,true) then
+            list[#list+1]=item
+            if not metrics and s.programs and item.hasLoad then s.loadColumn=true end
+        end
+    end
+    if not metrics then
+        local col=columns[s.sort]
+        local k=s.programs and col.programKey or col.key
+        local rank={}
+        for _,item in ipairs(list) do
+            local host=item.host or item
+            if k=="Device" then rank[item]=item.title
+            elseif k==PEAK or k=="Full" then
+                local peak,full=recent(host,item.utilKey)
+                if k==PEAK then rank[item]=peak else rank[item]=full end
+            elseif k=="output" then rank[item]=value(host,s.loadColumn and item.loadKey or item.outKey)
+            elseif k=="util" then rank[item]=value(host,item.utilKey)
+            elseif k=="network" then rank[item]=value(host,BW)
+            else rank[item]=value(item,k) end
+        end
+        table.sort(list,function(a,b)
+            local x,y=rank[a],rank[b]
+            if x==y then return a.title<b.title end
+            if x==nil then return false end
+            if y==nil then return true end
+            if s.desc then return x>y end
+            return x<y
+        end)
+    end
+    s.list=list
+    s.groups=nil
+    if s.programs and not metrics and s.grouped then
+        s.groups,s.hostCount=hostPages(list,s.pageSize)
+    end
+    s.pages=s.groups and #s.groups or math.max(1,math.ceil(#list/s.pageSize))
+    s.page=math.min(s.pages,s.page)
+    s.refresh=false
+end
+local function browse(mode)
+    ui.tableScroll.scroll_vertical=0
+    s.mode,s.page,s.refresh=mode,1,true
+    s.query=""
+    ui.search.text=""
+    ui.search.placeholder_text=mode=="metrics" and "Find a metric or program" or s.programs and "Program, model or @address" or "Find model or @address"
+end
+local function backToFleet()
+    local saved=s.origin
+    browse("fleet")
+    if saved then
+        s.page,s.query=saved.page,saved.query
+        ui.search.text=s.query
+        ui.restoreScroll=saved.scroll
+    end
+    s.origin=nil
+    s.target=nil
+end
+local function switchFleet(programs)
+    if s.programs==programs then
+        s.filter=programs and "Servers" or "Network"
+        browse("fleet")
+        return
+    end
+    s.views[s.programs and 2 or 1]={filter=s.filter,sort=s.sort,desc=s.desc}
+    s.programs=programs
+    local state=s.views[programs and 2 or 1]
+    s.filter,s.sort,s.desc=state.filter,state.sort,state.desc
+    browse("fleet")
+end
+local function paint(plot,data,scale,key)
+    for i,bar in ipairs(plot.bars) do
+        local v=data.bins[i]
+        if plot.last[i]~=v or (v and (plot.key~=key or scale~=plot.scale or plot.slot~=s.slot or plot.bin~=s.bin
+            or (i==W and plot.minute~=s.minute))) then
+            if (plot.last[i]==nil)~=(v==nil) then bar.visible=v~=nil end
+            if v then
+                bar.anchor_top=1-math.min(1,math.max(0,v/scale))
+                bar.offset_top=v==0 and -1 or 0
+                local minute=(s.slot-(W-i)*s.bin)*5
+                bar.tooltip_text=stamp(minute-(s.bin-1)*5).." - "..stamp(math.min(s.minute,minute+4)).."   "..fmt(v).."\n"..tip(key)
+            end
+            plot.last[i]=v
+        end
+    end
+    plot.key,plot.minute=key,s.minute
+    plot.scale,plot.slot,plot.bin=scale,s.slot,s.bin
+end
+local function setText(node,v)
+    if ui.text[node]~=v then node.text=v ui.text[node]=v end
+end
+-- Only tint the control itself. The theme still supplies focus and hover states.
+local colors={
+    salmon={1,.67,.61}, red={1,.33,.29}, green={.47,1,.47},
+    quiet={.72,.80,.9}, ink={1,1,1}, sea={.45,1,.92}, sky={.62,.86,1},
+    amber={1,.79,.38}, coral={1,.52,.48}, lilac={.84,.74,1}
+}
+local function shadeText(node,name)
+    if ui.colors[node]==name then return end
+    if not ui.pendingColor[node] then
+        ui.colorQ[#ui.colorQ+1]=node
+        ui.pendingColor[node]=true
+    end
+    ui.colors[node]=name
+end
+local function flushColors()
+    -- Bound setter calls while paging through a large table.
+    for i=1,8 do
+        local node=ui.colorQ[ui.colorAt]
+        if not node then
+            ui.colorAt,ui.colorQ=1,{}
+            return
+        end
+        ui.pendingColor[node]=nil
+        ui.colorAt=ui.colorAt+1
+        local rgb=colors[ui.colors[node]]
+        call(node,"set_indexed","self_modulate:r",rgb[1])
+        call(node,"set_indexed","self_modulate:g",rgb[2])
+        call(node,"set_indexed","self_modulate:b",rgb[3])
+    end
+end
+local function tone(key,v)
+    if not num(v) then return "quiet" end
+    if key==BW then
+        if v>=100 then return "coral" end
+        if v>=90 then return "amber" end
+        return "sea"
+    end
+    if key=="Wasted / tick" and v>0 then return "amber" end
+    if key:find("output %%") or key:find("produced_last_tick") then return "lilac" end
+    if key:find("^USE ") then return "sea" end
+    return "sky"
+end
+local function rowColors(r,network,peak,full,output,waste)
+    local util=s.programs and "output %" or BW
+    shadeText(r.cells[2],"ink")
+    local usage=network
+    if s.programs then usage=output end
+    shadeText(r.cells[3],tone(util,usage))
+    shadeText(r.cells[4],tone(util,peak))
+    shadeText(r.cells[5],full and full>0 and (s.programs and "lilac" or "coral") or "quiet")
+    shadeText(r.cells[6],s.programs and tone(BW,network) or tone("Wasted / tick",waste))
+end
+local function fleetCells(r,item)
+    local host=item.host or item
+    local key=item.utilKey or BW
+    local peak,full,n=recent(host,key)
+    local total=horizons[s.horizon][2]
+    local partial=n and n<total
+    local observed=(n or 0).."/"..total.." slots observed"
+    local vals={}
+    if s.programs then
+        rowColors(r,value(host,BW),peak,full,value(host,key))
+        vals[2]=fmt(value(host,item.outKey)).." / "..fmt(item.rate)
+        vals[6]=metricValue(host,BW)
+        local explanation=item.hasLoad and tip(item.loadKey) or not item.hasOutput and "No measured output. Click to inspect host."
+            or item.rate and columns[3].programTip or "No fixed rate known. Click for raw output history."
+        hint(r.name,"Open device dashboard\n"..item.title.."\n"..explanation)
+    else
+        rowColors(r,value(host,BW),peak,full,nil,value(host,"Wasted / tick"))
+        vals[2]=metricValue(host,TR)
+        vals[6]=metricValue(host,"Wasted / tick")
+    end
+    if s.programs and s.loadColumn then vals[2]=metricValue(host,item.loadKey)
+    elseif item.outKey and stale(host,item.outKey) then vals[2]="old" end
+    vals[3]=metricValue(host,key)
+    vals[4]=percent(peak)..(partial and "*" or "")
+    vals[5]=full and (full.."/"..n) or "--"
+    for j=2,#columns do
+        if ui.mask[j] then
+            local col=columns[j]
+            local text=s.programs and col.programTip or tip(col.key)
+            local metric=col.key
+            if s.programs then metric=j==2 and item.outKey or j==6 and BW or key end
+            if s.programs and j==2 and s.loadColumn then
+                metric,text=item.loadKey,tip(item.loadKey)
+            end
+            local note=(j==4 or j==5) and observed or freshness(host,metric)
+            setText(r.cells[j],vals[j])
+            hint(r.cells[j],text.."\n"..note)
+        end
+    end
+end
+local function renderTable(metrics,t)
+    if s.refresh then rebuild() end
+    local start=(s.page-1)*s.pageSize
+    ui.info.text=metrics and t.title or s.programs and (#s.list.." / "..s.total.."   "..s.filter..(s.loadColumn and "   |   Program load" or "   |   Output / nominal per tick")) or (#s.list.." / "..#s.targets.."   "..s.filter..
+        (ui.mask[5] and "   |   Full = saturated / observed" or "   |   Click a heading to sort"))
+    ui.horizon.visible=not metrics and ui.mask[4]
+    setText(ui.horizon,"Range "..horizons[s.horizon][1])
+    local grouped=s.groups and s.groups[s.page]
+    if grouped then
+        ui.info.text=s.filter.."   |   "..s.hostCount.." hosts   |   "..#s.list.." programs"
+    end
+    setText(ui.groupToggle,s.grouped and "Flat list" or "By host")
+    ui.tabs.visible=not metrics
+    shadeText(ui.networkTab,s.programs and "ink" or "green")
+    shadeText(ui.programTab,s.programs and "green" or "ink")
+    for _,f in ipairs(ui.filterButtons) do
+        shadeText(f.button,s.filter==f.kind and (s.programs and "lilac" or "sea") or "ink")
+    end
+    setText(ui.networkTab,"Network")
+    setText(ui.programTab,"Programs")
+    ui.programFilters.visible=s.programs and not metrics
+    setText(ui.allPrograms,s.includeAll and "Show producers" or "Show all")
+    ui.headers.visible=not metrics
+    for i,b in ipairs(ui.sorters) do
+        b.visible=ui.mask[i]
+        shadeText(b,s.sort==i and (s.programs and "lilac" or "sea") or "ink")
+        local label=s.programs and columns[i].program or columns[i].label
+        local note=s.programs and columns[i].programTip or tip(columns[i].key)
+        if i==2 and s.programs and s.loadColumn then
+            label,note="Load","Program load reported by the game. A dash means unavailable."
+        end
+        hint(b,note.."\nClick to sort. Click again to reverse.")
+        setText(b,label..(s.sort==i and (s.desc and " v" or " ^") or ""))
+    end
+    local signature=ui.signature..tostring(metrics)..tostring(s.programs)..tostring(s.grouped)
+    for i,r in ipairs(ui.rows) do
+        local item
+        if grouped then item=grouped[i]
+        elseif i<=s.pageSize then item=s.list[start+i] end
+        local heading=grouped and item and item.heading
+        if r.item~=item or r.signature~=signature or r.inventory~=s.inventoryVersion then
+            r.inventory=s.inventoryVersion
+            r.item,r.signature=item,signature
+            r.line.visible=item~=nil
+            if item then
+                local title=metrics and item or item.title
+                local text=metrics and item or item.short
+                if grouped and not heading then text="    "..item.name end
+                setText(r.name,text)
+                shadeText(r.name,heading and "sea" or "ink")
+                r.band.visible=r.tinted and (heading or (not grouped and i%2==0)) or false
+                hint(r.name,"Open device dashboard\n"..title)
+                for j=2,#columns do
+                    if heading then r.cells[j].visible=j==2
+                    else r.cells[j].visible=metrics and j==2 or (not metrics and ui.mask[j]) end
+                end
+            end
+        end
+        if item then
+            if metrics then
+                setText(r.cells[2],metricValue(t,item))
+                shadeText(r.cells[2],tone(item,value(t,item)))
+                hint(r.name,tip(item).."\n"..context(t,item))
+                hint(r.cells[2],tip(item).."\n"..freshness(t,item))
+            elseif heading then
+                local usage=value(item.host,BW)
+                setText(r.cells[2],"Net "..metricValue(item.host,BW))
+                shadeText(r.cells[2],tone(BW,usage))
+                hint(r.cells[2],tip(BW).."\n"..freshness(item.host,BW))
+            else
+                fleetCells(r,item)
+            end
+        end
+    end
+    ui.pages.text=s.page.." / "..s.pages
+    ui.lines.text=s.manual and (s.manual.." rows") or ("Auto "..s.pageSize)
+    ui.empty.visible=#s.list==0
+    ui.empty.text=s.scan and "Reading inventory..." or s.programs and not metrics and "No matches. Try All or Show all." or "No matches"
+end
+
+local function programMetric(p)
+    local series=p.host.series
+    if p.hasLoad and series[p.loadKey] then return p.loadKey end
+    if p.rate and series[p.utilKey] then return p.utilKey end
+    if series[p.outKey] then return p.outKey end
+end
+
+local function defaultMetric(t)
+    if t.kind=="Servers" then
+        for _,p in ipairs(t.programs or {}) do
+            if p.hasLoad and t.series[p.loadKey] then return p.loadKey end
+        end
+        for _,p in ipairs(t.programs or {}) do
+            if p.rate and t.series[p.utilKey] then return p.utilKey end
+        end
+    end
+    return BW
+end
+
+local function suggestions(t,key)
+    local list,seen={},{}
+    local function add(key)
+        if t.series[key] and not seen[key] then
+            list[#list+1]=key
+            seen[key]=true
+        end
+    end
+    add(key)
+    if t.kind=="Servers" then
+        for _,p in ipairs(t.programs or {}) do
+            if p.hasLoad then add(p.loadKey) end
+        end
+        for _,p in ipairs(t.programs or {}) do
+            if not p.hasLoad and p.rate then add(p.utilKey) end
+        end
+    end
+    add(BW)
+    add("Wasted / tick")
+    for _,key in ipairs(t.names) do if key:find("produced_last_tick") then add(key) end end
+    for _,key in ipairs(t.names) do if key:find("^USE ") then add(key) end end
+    add("Link average / tick")
+    add("Link day high")
+    local ports={}
+    for _,key in ipairs(t.names) do
+        if key:find("/ sample") then ports[#ports+1]=key end
+    end
+    table.sort(ports,function(a,b)
+        local x,y=value(t,a) or -1,value(t,b) or -1
+        if x==y then return a<b end
+        return x>y
+    end)
+    for _,key in ipairs(ports) do add(key) end
+    add(TR)
+    return list
+end
+local function capacity(t,key)
+    if key==TR or key=="Link day high" or key=="Link average / tick" then return value(t,CAP) or 0 end
+    if key=="Device cpu_load" then return value(t,"Device total_cpu_capacity") or 0 end
+    if key=="Memory used" then return value(t,"Memory capacity") or 0 end
+    return key:find("%%") and 100 or 1
+end
+local function renderCards(t,key)
+    local ref=s.pin
+    local pinned=ref and ref~=t
+    local compare=pinned and ref.series[key]~=nil
+    local reference=compare and chart(ref,key)
+    ui.refTitle.visible=pinned or false
+    ui.refPlot.box.visible=compare or false
+    if pinned then
+        ui.refTitle.text=(compare and (metricValue(ref,key).."   ") or "No series   ")..ref.short
+        hint(ui.refTitle,ref.title)
+    end
+    local list=suggestions(t,key)
+    for i,card in ipairs(ui.cards) do
+        local k=list[i]
+        card.group.visible=k~=nil
+        card.key=k
+        if k then
+            local data=chart(t,k)
+            local top=math.max(1,capacity(t,k),data.peak or 0)
+            if k==key and compare then
+                top=math.max(top,capacity(ref,key),reference.peak or 0)
+                paint(ui.refPlot,reference,top,key)
+            end
+            setText(card.title,k:gsub(" produced_last_tick"," output / tick"):gsub(" process_load$"," load"):gsub(" output %%$"," utilization %%"))
+            hint(card.title,tip(k).."\n"..context(t,k))
+            hint(card.now,tip(k).."\n"..freshness(t,k))
+            setText(card.now,stale(t,k) and "Stale" or "Now "..metricValue(t,k))
+            shadeText(card.now,tone(k,value(t,k)))
+            local unit=k:find("%%") and "%" or ""
+            local summary=stamp((s.slot-W*s.bin+1)*5).." - now   |   "..(s.bin*5).."m per bar"
+            summary=summary.."\n"..data.n.."/"..(W*s.bin).." slots observed   Avg "..fmt(data.avg)..(data.avg and unit or "")
+            if k==BW or k:find("output %%") then summary=summary.."   Full "..data.full.."/"..data.n end
+            hint(card.stats,summary.."\n"..statsTip)
+            setText(card.stats,(data.n<W*s.bin and data.n>0 and "Peak* " or "Peak ")..fmt(data.peak)..unit.."   P95 "..fmt(data.p95)..unit.."   |   0 - "..fmt(top)..unit)
+            paint(card.plot,data,top,k)
+        end
+    end
+end
+local function diagnostics()
+    local state=s.paused and "Paused" or s.pendingHistory and "Restoring" or s.scan and "Scanning" or s.waiting and "Waiting for devices" or "Ready"
+    local interval=s.fast and "By slot" or "1/"..s.stride
+    local inventory=state.."  |  "..#s.targets.." targets  |  Sweep "..interval
+    local queue=#s.jobs.." queued  |  oldest "..(s.oldestAge or 0).." ticks  |  "..(s.workerReads or 0).."/"..config.SOFT.." reads"
+    setText(ui.statusButton,s.paused and "Paused" or s.stride>1 and "1/"..s.stride or "Status")
+    hint(ui.statusButton,inventory.."\n"..queue.."\nClick for collector details.")
+    ui.pause.visible=ui.status.visible
+    ui.scan.disabled=s.paused or false
+    if ui.status.visible then
+        setText(ui.pause,s.paused and "Resume sampling" or "Pause sampling")
+        setText(ui.status,inventory.."\n"..queue)
+    end
+end
+local function render()
+    if not ui.ready or not ui.open then return end
+    s.dirty=false
+    local t=s.target
+    local detail=s.mode=="chart" and t~=nil
+    local metrics=s.mode=="metrics"
+    setText(ui.heading,metrics and "BIG BEAGLE  /  METRICS" or detail and "BIG BEAGLE  /  DEVICE" or "BIG BEAGLE  /  FLEET")
+    ui.detail.visible=detail
+    ui.browser.visible=not detail
+    diagnostics()
+    ui.scan.text=s.scan and "Scanning" or "Scan"
+    ui.back.visible=metrics
+    ui.filters.visible=not detail and not metrics and not s.programs
+    if not detail then layout() renderTable(metrics,t) return end
+    local ref=s.pin
+    ui.device.text=t.short
+    hint(ui.device,t.title..(t.capped and "\nSeries limit reached" or ""))
+    ui.pin.text=ref==t and "Unpin" or ref and "Clear pin" or "Pin"
+    shadeText(ui.pin,ref and "amber" or "ink")
+    ui.range.text=(s.bin*4).."h"
+    hint(ui.range,"Cycle all charts through 4h, 8h and 24h.\n"..(5*s.bin).."m per bar. Gaps mean no data.")
+    renderCards(t,s.key)
+end
+local function show(open)
+    ui.panel.visible=open
+    if open then s.dirty=true end
+    ui.open=open
+end
+local function titleFont(node,px)
+    if ui.font then
+        call(node,"add_theme_font_override","font",ui.font)
+        call(node,"add_theme_font_size_override","font_size",px)
+    end
+end
+local function button(parent,caption,action,slot)
+    local b=ui.make("Button",parent)
+    if caption~=" " then titleFont(b,16) end
+    b.text=caption
+    b.focus_mode=0
+    local cb=bind(function()
+        action()
+        render()
+    end,slot)
+    local result=b.connect("pressed",cb)
+    assert(result==0 or result==nil,"pressed connection "..tostring(result))
+    return b
+end
+local function size(x,y)
+    local v=Vector2.create()
+    v.x=x
+    v.y=y
+    return v
+end
+local function fill(o)
+    o.anchor_right=1
+    o.anchor_bottom=1
+    o.offset_left=0
+    o.offset_top=0
+    o.offset_right=0
+    o.offset_bottom=0
+end
+-- The primary display uses Screen.main_control. AppDesktop.main belongs to
+-- the other display. Prefer the live launcher container over a fixed node path.
+local function desktop(screen)
+    local os=get(s.world,"mobile_os_cvl")
+    local main=get(screen,"main_control") or get(os,"screen_main") or get(screen,"main")
+    local candidates={main or false,get(os,"screen_main") or false,get(screen,"main") or false,
+        call(screen,"find_child","MainPane",true,false) or false}
+    for _,pane in ipairs(candidates) do
+        local grid=get(pane,"launcher_container")
+        if grid then return pane,grid end
+    end
+    -- Some builds nest the pane in another layout node.
+    local queue={screen}
+    local names={}
+    for i=1,72 do
+        local node=queue[i]
+        if not node then break end
+        if i<=20 then names[i]=tostring(get(node,"name") or "?") end
+        local grid=get(node,"launcher_container")
+        if grid then return node,grid end
+        if get(node,"title_lbl") and get(node,"app_scene") and get(node,"tbtn") then
+            local parent=call(node,"get_parent")
+            if parent then return main,parent end
+        end
+        local children=call(node,"get_children")
+        for j=0,math.min(count(children),72-#queue)-1 do
+            local child=at(children,j)
+            if child then queue[#queue+1]=child end
+        end
+        if i%8==0 then coroutine.yield() end
+    end
+    log("desktop search: "..table.concat(names,", "))
+    return main,call(screen,"find_child","*Launcher*Container*",true,false)
+end
+
+local function nativeFont()
+    -- Read only style resources from Tower Link. Never instantiate the app.
+    if not loadv then return end
+    local scene=try(loadv,"res://scenes/screen/apps/towerlink/tower_link.tscn")
+    local state=call(scene,"get_state")
+    local theme
+    for i=0,math.min(24,call(state,"get_node_count") or 0)-1 do
+        for j=0,math.min(32,call(state,"get_node_property_count",i) or 0)-1 do
+            local k=call(state,"get_node_property_name",i,j)
+            if k=="theme_override_fonts/font" or k=="label_settings" or k=="theme" then
+                local v=call(state,"get_node_property_value",i,j)
+                if k=="theme" then theme=v
+                elseif k=="label_settings" then
+                    local font=get(v,"font")
+                    if font then return font end
+                elseif v then return v end
+            end
+        end
+        if i%3==2 then coroutine.yield() end
+    end
+    return get(theme,"default_font") or call(theme,"get_font","font","Label")
+end
+
+-- Measure at the size used in the table. Reject proportional fallbacks
+-- and faces too wide for a 10-character traversal count in an 82px cell.
+local function fixedWidth(font,px)
+    if not font then return false end
+    local function span(str)
+        return get(call(font,"get_string_size",str,0,-1,px),"x")
+    end
+    local w=span("iiiiiiiiii")
+    return num(w) and w>=60 and w<=82 and w==span("WWWWWWWWWW")
+        and w==span("0123456789") and w==span(" @.1/2:25%")
+end
+local function systemMono()
+    -- A blocked class can interrupt an entire mod callback. Require an
+    -- affirmative permission check before requesting a new font resource.
+    if not Array or call(Mod,"is_allowed_class","SystemFont")~=true then return end
+    local families=Array.create()
+    for _,family in ipairs({"Cascadia Mono","Consolas","Menlo","DejaVu Sans Mono","Liberation Mono"}) do
+        families:append(family)
+    end
+    local font=create_node("SystemFont","BigBeagleData")
+    if font then font.font_names=families end
+    return font
+end
+local function dataFace(panel)
+    local function accept(font,source)
+        if not font then return end
+        for _,px in ipairs({13,12,14}) do
+            if fixedWidth(font,px) then
+                ui.mono,ui.dataSize=font,px
+                ui.face=source.." / "..tostring(call(font,"get_font_name") or "mono").." "..px.."px"
+                return true
+            end
+        end
+    end
+    if accept(try(systemMono),"system") then return end
+    if accept(call(panel,"get_theme_font","mono_font","RichTextLabel"),"theme") then return end
+    local path="res://scenes/screen/apps/netshell/net_shell.tscn"
+    if not loadv or call(Mod,"is_allowed_resource",path)~=true then return end
+    local state=call(try(loadv,path),"get_state")
+    for i=0,math.min(64,call(state,"get_node_count") or 0)-1 do
+        for j=0,math.min(40,call(state,"get_node_property_count",i) or 0)-1 do
+            local k=call(state,"get_node_property_name",i,j)
+            if k=="theme_override_fonts/font" or k=="theme_override_fonts/normal_font"
+                or k=="theme_override_fonts/mono_font" or k=="label_settings" or k=="theme" then
+                local v=call(state,"get_node_property_value",i,j)
+                if k=="label_settings" then v=get(v,"font") end
+                if k=="theme" then v=get(v,"default_font") end
+                if accept(v,"NetShell") then return end
+            end
+        end
+        if i%3==2 then coroutine.yield() end
+    end
+end
+
+local function inset()
+    local a=get(get(ui.screen,"global_position"),"y")
+    local b=get(get(ui.pane,"global_position"),"y")
+    local h=dim(ui.screen,"y")
+    local offset=num(a) and num(b) and b-a or 0
+    if offset<20 or (h and offset>h*.4) then
+        local header=get(ui.screen,"header") or call(ui.screen,"find_child","Header",true,false)
+        offset=(dim(header,"y") or 38)+6
+    end
+    -- Cover the desktop's top bevel but leave the stock separator visible.
+    ui.panel.offset_top=math.floor(offset)-3
+end
+local function syncApp()
+    if ui.open then
+        local fg=get(ui.pane,"current_foreground_app")
+        if fg and id(fg)~=ui.homeID then show(false) end
+        if s.tick%60==0 then inset() end
+    end
+    if s.tick%60==0 then
+        local grid=get(ui.pane,"launcher_container") or ui.grid
+        local detached=call(ui.launch,"is_inside_tree")==false or (ui.tileID and not id(ui.launch))
+        if detached or (ui.gridID and id(grid)~=ui.gridID) then
+            call(ui.launch,"queue_free")
+            ui.installTile(grid)
+        end
+    end
+end
+local function mount(screen)
+    local serial=0
+    local function make(class,parent)
+        serial=serial+1
+        local node=assert(create_node(class,"BB"..serial),"cannot create "..class)
+        parent.add_child(node)
+        return node
+    end
+    ui.make,ui.size,ui.hints,ui.text=make,size,{},{}
+    ui.colors,ui.pendingColor,ui.colorQ,ui.colorAt={},{},{},1
+    ui.screen=screen
+    ui.pane,ui.grid=desktop(screen)
+    for attempt=1,3 do
+        if ui.grid then break end
+        for _=1,30 do coroutine.yield() end
+        ui.pane,ui.grid=desktop(screen)
+    end
+    log("primary pane="..tostring(get(ui.pane,"name")).." grid="..tostring(get(ui.grid,"name")))
+    assert(ui.grid,"no desktop launcher container; collecting without a floating shortcut")
+    ui.font=nativeFont()
+    local root=make("Control",screen)
+    ui.root=root
+    root.mouse_filter=2 -- ignore clicks outside the app
+    root.size_flags_horizontal=3
+    root.size_flags_vertical=3
+    fill(root)
+    local panel=make("Control",root)
+    ui.panel=panel
+    panel.visible=false
+    fill(panel)
+    dataFace(panel)
+    local function dataFont(node,extra)
+        if not ui.mono then return end
+        call(node,"add_theme_font_override","font",ui.mono)
+        call(node,"add_theme_font_size_override","font_size",ui.dataSize+(extra or 0))
+    end
+    -- LuaJIT lacks a Color constructor. Change individual channels on our nodes.
+    local function tint(o,r,g,b)
+        call(o,"set_indexed","color:r",r)
+        call(o,"set_indexed","color:g",g)
+        call(o,"set_indexed","color:b",b)
+    end
+    local function mark(parent,small)
+        local icon=make("Control",parent)
+        icon.mouse_filter=2
+        if small then
+            icon.custom_minimum_size=size(22,20)
+        else
+            fill(icon)
+            icon.anchor_left=.5
+            icon.anchor_right=.5
+            icon.anchor_top=0
+            icon.anchor_bottom=0
+            icon.offset_left=-38
+            icon.offset_right=38
+            icon.offset_top=3
+            icon.offset_bottom=79
+            local function plate(left,top,right,bottom,r,g,b)
+                local rect=make("ColorRect",icon)
+                rect.mouse_filter=2
+                rect.offset_left=left
+                rect.offset_top=top
+                rect.offset_right=right
+                rect.offset_bottom=bottom
+                tint(rect,r,g,b)
+            end
+            plate(0,0,76,76,.78,.86,.78)
+            plate(4,4,73,73,.09,.18,.18)
+            plate(3,3,71,71,.51,.76,.68)
+            plate(9,10,65,61,.095,.22,.23)
+            plate(11,12,63,59,.13,.29,.30)
+            plate(14,53,60,55,.70,.91,.79)
+            for i,height in ipairs({13,27,19,35}) do
+                local x=15+(i-1)*12
+                plate(x,50-height,x+8,50,.48,.94,.77)
+            end
+            return
+        end
+        for i,height in ipairs({.36,.71,.48,.94}) do
+            local bar=make("ColorRect",icon)
+            bar.mouse_filter=2
+            bar.anchor_left=(i-1)/4
+            bar.anchor_right=(i-.25)/4
+            bar.anchor_top=1-height
+            bar.anchor_bottom=1
+            tint(bar,.36,.86,.71)
+        end
+    end
+    local bg=make("ColorRect",panel)
+    fill(bg)
+    tint(bg,.30,.31,.29)
+    local red=call(bg,"get_indexed","color:r")
+    if not num(red) or red>.4 then
+        bg.visible=false
+        for _=1,6 do fill(make("Panel",panel)) end
+        log("using stacked panel fallback")
+    end
+    local box=make("VBoxContainer",panel)
+    ui.panel=panel
+    fill(box)
+    box.offset_left=8
+    box.offset_top=5
+    box.offset_right=-12
+    box.offset_bottom=-5
+    local function line(parent) return make("HBoxContainer",parent) end
+    local function label(parent)
+        local l=make("Label",parent)
+        l.size_flags_horizontal=3
+        l.clip_text=true
+        return l
+    end
+    local function band(parent,r,g,b)
+        local wrap=make("MarginContainer",parent)
+        local shade=make("ColorRect",wrap)
+        shade.mouse_filter=2
+        tint(shade,r,g,b)
+        if not num(red) or red>.4 then shade.visible=false end
+        return wrap
+    end
+    local function rule(parent)
+        local stripe=make("ColorRect",parent)
+        stripe.custom_minimum_size=size(0,1)
+        stripe.mouse_filter=2
+        tint(stripe,.38,.39,.36)
+    end
+    local head=line(box)
+    mark(head,true)
+    ui.heading=label(head)
+    titleFont(ui.heading,18)
+    shadeText(ui.heading,"salmon")
+    ui.statusButton=button(head,"Status",function() ui.status.visible=not ui.status.visible end)
+    ui.scan=button(head,"Scan",scan)
+    shadeText(ui.scan,"amber")
+    ui.quit=button(head,"Quit",function() show(false) end)
+    shadeText(ui.quit,"red")
+    ui.status=label(box)
+    ui.status.visible=false
+    dataFont(ui.status)
+    ui.pause=button(box,"Pause sampling",function()
+        s.paused=not s.paused
+        s.dirty=true
+    end)
+    ui.pause.visible=false
+    hint(ui.pause,"Stop the sampling worker until you resume. Missed readings stay empty.")
+    hint(ui.status,"A sweep checks up to "..config.sweepBatch.." targets per batch.\nTicks count game callbacks. Reads estimate bridge load.\nold = stale, -- = unavailable, * = partial history.")
+    rule(box)
+    coroutine.yield()
+    local browser=make("VBoxContainer",box)
+    browser.size_flags_vertical=3
+    ui.browser=browser
+    ui.tabs=line(band(browser,.135,.14,.13))
+    ui.networkTab=button(ui.tabs,"Network",function() switchFleet(false) end)
+    ui.programTab=button(ui.tabs,"Programs",function() switchFleet(true) end)
+    for _,tab in ipairs({ui.networkTab,ui.programTab}) do
+        tab.size_flags_horizontal=3
+        titleFont(tab,17)
+    end
+    hint(ui.networkTab,"Network devices include routers, switches and links.\nChoose All to include server bandwidth.")
+    hint(ui.programTab,"Start with server production. All includes other hosts.")
+    local query=line(browser)
+    ui.search=make("LineEdit",query)
+    titleFont(ui.search,16)
+    ui.search.size_flags_horizontal=3
+    ui.search.clear_button_enabled=true
+    ui.back=button(query,"< Back to device",function() choose(s.target) end)
+    ui.filterButtons={}
+    local filters=line(browser)
+    ui.filters=filters
+    for _,kind in ipairs({"All","Routers","Switches","Links","Servers"}) do
+        local b=button(filters,kind,function() s.filter,s.page,s.refresh=kind,1,true end)
+        ui.filterButtons[#ui.filterButtons+1]={button=b,kind=kind}
+    end
+    ui.programFilters=line(browser)
+    for _,kind in ipairs({"Servers","All"}) do
+        local b=button(ui.programFilters,kind,function() s.filter,s.page,s.refresh=kind,1,true end)
+        ui.filterButtons[#ui.filterButtons+1]={button=b,kind=kind}
+    end
+    ui.allPrograms=button(ui.programFilters,"Show all",function()
+        s.includeAll=not s.includeAll
+        s.page,s.refresh=1,true
+    end)
+    ui.groupToggle=button(ui.programFilters,"Flat list",function()
+        s.grouped=not s.grouped
+        s.page,s.refresh=1,true
+        ui.tableScroll.scroll_vertical=0
+    end)
+    hint(ui.groupToggle,"Switch between host groups and a global ranking.\nThe first matching row determines each host's rank.")
+    hint(ui.allPrograms,"Include running programs without output counters.\nA dash means unavailable, not zero.")
+    rule(browser)
+    local status=line(browser)
+    ui.info=label(status)
+    ui.horizon=button(status,"Range 1h",function()
+        s.horizon=wrap(s.horizon+1,#horizons)
+        s.page,s.refresh=1,true
+        ui.tableScroll.scroll_vertical=0
+    end)
+    hint(ui.horizon,"Change Peak and Full together.\n1h, 3h, 12h, 1d or 1w of simulation time.\nOnly observed five-minute slots count.\n* marks partial coverage. Hover a peak for counts.")
+    ui.headers=band(browser,.115,.12,.11)
+    local titles=line(ui.headers)
+    ui.sorters={}
+    for i,col in ipairs(columns) do
+        local b=button(titles,col.label,function()
+            if s.sort==i then s.desc=not s.desc else s.sort,s.desc=i,i~=1 end
+            s.page,s.refresh=1,true
+        end)
+        b.clip_text=true
+        if i==1 then b.size_flags_horizontal=3 b.alignment=0
+        else b.custom_minimum_size=size(col.width,0) end
+        hint(b,tip(col.key).."\nClick to sort. Click again to reverse.")
+        ui.sorters[i]=b
+    end
+    make("Control",titles).custom_minimum_size=size(4,0)
+    local view=make("ScrollContainer",browser)
+    view.size_flags_vertical=3
+    local rows=make("VBoxContainer",view)
+    rows.size_flags_horizontal=3
+    ui.rows,ui.tableScroll,ui.tableBox={},view,rows
+    ui.empty=label(rows)
+    for i=1,MAX_ROWS do
+        local group=make("MarginContainer",rows)
+        local shade=make("ColorRect",group)
+        shade.mouse_filter=2
+        tint(shade,.165,.17,.16)
+        shade.visible=false
+        local hover=make("ColorRect",group)
+        hover.mouse_filter=2
+        tint(hover,.09,.32,.31)
+        hover.visible=false
+        group.visible=false
+        -- One button owns the entire row. Child labels pass clicks through
+        -- while retaining their own metric-specific tooltips.
+        local hit=button(group," ",function()
+            local item=ui.rows[i].item
+            if not item or ui.search.text~=s.query then return end
+            if s.mode=="fleet" then
+                s.origin={page=s.page,query=s.query,scroll=view.scroll_vertical or 0}
+            end
+            if s.mode=="metrics" then
+                s.key=item
+                choose(s.target)
+            elseif s.programs and item.heading then
+                s.key=defaultMetric(item.host)
+                choose(item.host)
+            elseif s.programs then
+                local host=item.host
+                s.key=programMetric(item) or BW
+                choose(host)
+            else
+                if not s.pin then s.key=defaultMetric(item) end
+                choose(item)
+            end
+            ui.detailScroll.scroll_vertical=0
+        end)
+        hit.flat=true
+        hit.mouse_default_cursor_shape=2
+        local tinted=num(red) and red<=.4
+        hit.connect("mouse_entered",bind(function()
+            if tinted then hover.visible=true end
+        end))
+        hit.connect("mouse_exited",bind(function() hover.visible=false end))
+        local row=line(hit)
+        fill(row)
+        row.mouse_filter=1
+        row.mouse_default_cursor_shape=2
+        row.offset_left=5
+        row.offset_right=-8
+        local name=label(row)
+        dataFont(name)
+        name.mouse_default_cursor_shape=2
+        local cells={}
+        for j=2,#columns do
+            local v=make("Label",row)
+            dataFont(v)
+            v.mouse_default_cursor_shape=2
+            v.clip_text=true
+            v.custom_minimum_size=size(columns[j].width,0)
+            v.horizontal_alignment=2
+            hint(v,tip(columns[j].key))
+            cells[j]=v
+        end
+        ui.rows[i]={line=group,band=shade,tinted=tinted,hit=hit,hover=hover,name=name,cells=cells,reading=cells[3]}
+        if i%2==0 then coroutine.yield() end
+    end
+    local page=line(band(browser,.135,.14,.13))
+    button(page,"Prev",function() s.page=wrap(s.page-1,s.pages) view.scroll_vertical=0 end)
+    ui.pages=label(page)
+    ui.lines=button(page,"Auto",function()
+        s.manual=({[0]=8,[8]=16,[16]=24,[24]=36})[s.manual or 0]
+        view.scroll_vertical=0
+        layout()
+    end)
+    hint(ui.lines,"Rows per page: Auto, 8, 16, 24, 36. Scroll for overflow.")
+    ui.reorder=button(page,"Refresh",function() s.page,s.refresh=1,true end)
+    hint(ui.reorder,"Reapply the current sort to live values.")
+    button(page,"Next",function() s.page=wrap(s.page+1,s.pages) view.scroll_vertical=0 end)
+    local container=make("VBoxContainer",box)
+    container.size_flags_vertical=3
+    ui.detail=container
+    local target=line(container)
+    ui.toFleet=button(target,"< Back to fleet",backToFleet)
+    ui.metricsButton=button(target,"Metrics",function()
+        if s.target then browse("metrics") end
+    end)
+    make("Control",target).size_flags_horizontal=3
+    shadeText(ui.toFleet,"sky")
+    ui.pin=button(target,"Pin",function()
+        if s.pin then s.pin=nil else s.pin=s.target end
+    end)
+    ui.pin.tooltip_text="Pin a reference, then open another target with the same metric"
+    ui.device=label(container)
+    dataFont(ui.device,4)
+    if not ui.mono then call(ui.device,"add_theme_font_size_override","font_size",18) end
+    shadeText(ui.device,"sea")
+    ui.range=button(target,"4h",function()
+        s.bin=({[1]=2,[2]=6,[6]=1})[s.bin]
+    end)
+    hint(ui.range,"Cycle all device charts through 4h, 8h and 24h.")
+    local detailScroll=make("ScrollContainer",container)
+    ui.detailScroll=detailScroll
+    detailScroll.size_flags_vertical=3
+    local detail=make("VBoxContainer",detailScroll)
+    detail.size_flags_horizontal=3
+    local function plot(r,g,b,parent)
+        local box=make("Control",parent or detail)
+        box.custom_minimum_size=size(150,54)
+        local p={box=box,bars={},last={}}
+        for i=1,W do
+            local bar=make("ColorRect",box)
+            tint(bar,r,g,b)
+            bar.visible=false
+            bar.anchor_left=(i-1)/W
+            bar.anchor_right=(i-.12)/W
+            bar.anchor_bottom=1
+            bar.offset_bottom=0
+            p.bars[i]=bar
+            if i%5==0 then coroutine.yield() end
+        end
+        return p
+    end
+    ui.cards={}
+    call(detail,"add_theme_constant_override","separation",6)
+    for i=1,5 do
+        local group=band(detail,.15,.18,.19)
+        local pad=make("MarginContainer",group)
+        for _,side in ipairs({"left","right","top","bottom"}) do
+            call(pad,"add_theme_constant_override","margin_"..side,6)
+        end
+        local body=make("VBoxContainer",pad)
+        local card={group=group}
+        card.title=label(body)
+        dataFont(card.title,1)
+        local values=line(body)
+        card.now=make("Label",values)
+        dataFont(card.now)
+        card.stats=label(values)
+        card.stats.horizontal_alignment=2
+        dataFont(card.stats)
+        shadeText(card.stats,"quiet")
+        card.plot=plot(.23,.78,.84,band(body,.085,.115,.13))
+        if i==1 then
+            ui.refTitle=label(body)
+            dataFont(ui.refTitle)
+            shadeText(ui.refTitle,"amber")
+            ui.refPlot=plot(1,.68,.28,body)
+        end
+        ui.cards[i]=card
+    end
+    coroutine.yield()
+    ui.installTile=function(grid)
+        ui.grid,ui.gridID=grid,id(grid)
+        local tile=button(grid,"",function()
+            ui.homeID=id(get(ui.pane,"current_foreground_app"))
+            s.refresh=true
+            show(true)
+            inset()
+        end,"tileCallback")
+        ui.launch,ui.tileID=tile,id(tile)
+        tile.name="BigBeagle"
+        tile.flat=true
+        tile.tooltip_text="Big Beagle - network and program monitoring"
+        tile.custom_minimum_size=size(104,106)
+        tile.mouse_default_cursor_shape=2
+        mark(tile,false)
+        local title=make("Label",tile)
+        fill(title)
+        title.anchor_top=.79
+        title.horizontal_alignment=1
+        title.mouse_filter=2
+        title.text="Big Beagle"
+        log("desktop tile attached: index="..tostring(call(tile,"get_index"))..
+            " grid="..tostring(get(grid,"name")))
+    end
+    ui.installTile(ui.grid)
+    inset()
+    layout()
+    browse("fleet")
+    ui.ready=true
+    show(false)
+    log("Big Beagle 0.1.0 mounted: desktop tile"..
+        ", title="..(ui.font and "Tower Link" or "inherited")..
+        ", data="..(ui.face or "inherited"))
+end
+local function cleanup()
+    if ui.launch then call(ui.launch,"queue_free") end
+    call(ui.root,"queue_free")
+    for k in pairs(ui) do ui[k]=nil end
+    s.callbacks={}
+end
+
+return {
+    colors=colors,
+    mount=mount,
+    render=render,
+    diagnostics=diagnostics,
+    layout=layout,
+    flushColors=flushColors,
+    syncApp=syncApp,
+    cleanup=cleanup,
+    choose=choose,
+    hostPages=hostPages,
+    browse=browse,
+    backToFleet=backToFleet,
+    tone=tone,
+    percent=percent,
+    fixedWidth=fixedWidth,
+}
