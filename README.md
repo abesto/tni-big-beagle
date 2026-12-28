@@ -1,6 +1,6 @@
 # Big Beagle
 
-🧑‍🎨 This mod is fully vibe-coded under expert supervision. I've been using it happily, but consider it *very* experimental. 🧑‍🎨
+🧑‍🎨 This mod is fully vibe-coded under expert supervision. I've been using it happily, but consider it *very* experimental.
 
 A network and program monitor for **Tower Networking Inc.** Open Big Beagle on the primary MobileOS computer to find saturated links, spot programs hitting their output limits, and see what happened while you were working on another floor.
 
