@@ -1,3 +1,14 @@
+local fullTone=display.fullTone
+assert(fullTone(nil,0,false)=="quiet" and fullTone(0,10,true)=="quiet")
+for _,programs in ipairs({false,true}) do
+    assert(fullTone(1,4,programs)==fullTone(5,20,programs))
+    local last=1.1
+    for _,count in ipairs({1,5,10,25,50,75,100}) do
+        local rgb=colors[fullTone(count,100,programs)]
+        assert(rgb[2]<last)
+        last=rgb[2]
+    end
+end
 local function checkHover()
     local r=ui.rows[1]
     assert(r.name.text:sub(1,1)~=">" and r.name.mouse_filter==1)

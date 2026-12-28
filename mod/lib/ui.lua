@@ -311,7 +311,7 @@ end
 local colors={
     salmon={1,.67,.61}, red={1,.33,.29}, green={.47,1,.47},
     quiet={.72,.80,.9}, ink={1,1,1}, sea={.45,1,.92}, sky={.62,.86,1},
-    amber={1,.79,.38}, coral={1,.52,.48}, lilac={.84,.74,1}
+    pink={1,.48,.78}, amber={1,.79,.38}, coral={1,.52,.48}, lilac={.84,.74,1}
 }
 local function shadeText(node,name)
     if ui.colors[node]==name then return end
@@ -349,14 +349,34 @@ local function tone(key,v)
     if key:find("^USE ") then return "sea" end
     return "sky"
 end
-local function rowColors(r,network,peak,full,output,waste)
+local function fullTone(full,n,programs)
+    if not full or full==0 or not n or n==0 then return "quiet" end
+    local pct=math.max(1,math.min(100,math.floor(100*full/n+.5)))
+    local key=(programs and "producer" or "network")..pct
+    if not colors[key] then
+        -- Spread the low end out so rare spikes and recurring saturation look different.
+        local f=math.sqrt(pct/100)
+        local a,b=colors.sea,colors.amber
+        if programs then a,b=colors.sky,colors.lilac end
+        if f>.5 then
+            a,b=b,programs and colors.pink or colors.red
+            f=f-.5
+        end
+        local rgb={}
+        for i=1,3 do rgb[i]=a[i]+(b[i]-a[i])*2*f end
+        colors[key]=rgb
+    end
+    return key
+end
+
+local function rowColors(r,network,peak,full,n,output,waste)
     local util=s.programs and "output %" or BW
     shadeText(r.cells[2],"ink")
     local usage=network
     if s.programs then usage=output end
     shadeText(r.cells[3],tone(util,usage))
     shadeText(r.cells[4],tone(util,peak))
-    shadeText(r.cells[5],full and full>0 and (s.programs and "lilac" or "coral") or "quiet")
+    shadeText(r.cells[5],fullTone(full,n,s.programs))
     shadeText(r.cells[6],s.programs and tone(BW,network) or tone("Wasted / tick",waste))
 end
 local function fleetCells(r,item)
@@ -368,14 +388,14 @@ local function fleetCells(r,item)
     local observed=(n or 0).."/"..total.." slots observed"
     local vals={}
     if s.programs then
-        rowColors(r,value(host,BW),peak,full,value(host,key))
+        rowColors(r,value(host,BW),peak,full,n,value(host,key))
         vals[2]=fmt(value(host,item.outKey)).." / "..fmt(item.rate)
         vals[6]=metricValue(host,BW)
         local explanation=item.hasLoad and tip(item.loadKey) or not item.hasOutput and "No measured output. Click to inspect host."
             or item.rate and columns[3].programTip or "No fixed rate known. Click for raw output history."
         hint(r.name,"Open device dashboard\n"..item.title.."\n"..explanation)
     else
-        rowColors(r,value(host,BW),peak,full,nil,value(host,"Wasted / tick"))
+        rowColors(r,value(host,BW),peak,full,n,nil,value(host,"Wasted / tick"))
         vals[2]=metricValue(host,TR)
         vals[6]=metricValue(host,"Wasted / tick")
     end
@@ -394,6 +414,9 @@ local function fleetCells(r,item)
                 metric,text=item.loadKey,tip(item.loadKey)
             end
             local note=(j==4 or j==5) and observed or freshness(host,metric)
+            if j==5 and full and n>0 then
+                note=note.."   |   "..percent(100*full/n).." full"
+            end
             setText(r.cells[j],vals[j])
             hint(r.cells[j],text.."\n"..note)
         end
@@ -1215,6 +1238,7 @@ return {
     browse=browse,
     backToFleet=backToFleet,
     tone=tone,
+    fullTone=fullTone,
     percent=percent,
     fixedWidth=fixedWidth,
 }

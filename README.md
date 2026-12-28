@@ -33,7 +33,7 @@ Start in **Network**, select **Links**, and sort by **Full**. A link at 30% righ
 | Peak | Highest observed utilization in the selected range |
 | Full | Five-minute slots that reached 100% at least once, divided by observed slots |
 
-For example, **Full 3/12** means three of twelve observed slots hit capacity. A single spike is enough to mark a slot. An asterisk indicates partial coverage. Hover over the peak to check how much data was available.
+For example, **Full 3/12** means three of twelve observed slots hit capacity. A single spike is enough to mark a slot. Full gets warmer as the share increases, from teal to red for network traffic and blue to pink for program output. Hover over a count for the percentage. An asterisk indicates partial coverage. Hover over the peak to check how much data was available.
 
 Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
 

@@ -25,7 +25,18 @@ local function minute()
     local clock=get(s.world,"game_time_str")
     local h,m=tostring(clock):match("(%d+):(%d+)")
     local day=get(s.world,"n_days")
-    if h and num(day) then return day*1440+tonumber(h)*60+tonumber(m) end
+    if not h or not num(day) then return end
+    local time=tonumber(h)*60+tonumber(m)
+    -- Midnight can expose tomorrow with yesterday's clock or vice versa.
+    -- Keep the last reading until both fields agree before advancing history.
+    if s.minute and s.minute%1440>=23*60 then
+        local previous=math.floor(s.minute/1440)
+        if day==previous+1 and time>=23*60 then return s.minute end
+        if day==previous and (time<60 or time>=1440) and not get(s.world,"loop_day") then
+            return s.minute
+        end
+    end
+    return day*1440+time
 end
 
 -- Borrow each inventory array at most once per callback. Do not queue wrappers.
