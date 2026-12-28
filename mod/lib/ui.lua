@@ -682,7 +682,7 @@ local function programMetric(p)
 end
 
 local function defaultMetric(t)
-    return t.kind=="Servers" and TR or BW
+    return (t.kind=="Servers" or t.kind=="Switches") and TR or BW
 end
 
 local function rankedPrograms(t)
@@ -717,12 +717,14 @@ local function chartOrder(t,key)
         end
     end
     add(key)
-    if t.kind=="Servers" then
+    if defaultMetric(t)==TR then
         if key~=BW then add(TR) end
-        for _,p in ipairs(t.rankedPrograms) do add(programMetric(p)) end
     else
         add(BW)
         add(TR)
+    end
+    if t.kind=="Servers" then
+        for _,p in ipairs(t.rankedPrograms) do add(programMetric(p)) end
     end
     add("Wasted / tick")
     if t.kind~="Servers" then

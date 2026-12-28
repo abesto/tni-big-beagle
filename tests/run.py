@@ -16,6 +16,7 @@ CASES = {
     "partial_ports": "dashboard_setup",
     "pin_fallback": "dashboard_setup",
     "chart_scale": "dashboard_setup",
+    "switch_order": "dashboard_setup",
     "server_order": "dashboard_setup",
     "chart_order": "dashboard_setup",
     "device_header": "dashboard_setup",
