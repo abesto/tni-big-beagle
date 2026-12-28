@@ -1328,7 +1328,7 @@ local function mount(screen)
         tab.size_flags_horizontal=3
         titleFont(tab,17)
     end
-    hint(ui.networkTab,"Network devices include routers, switches and links.\nChoose All to include server bandwidth.")
+    hint(ui.networkTab,"Network devices include routers, switches, firewalls and links.\nChoose All to include server bandwidth.")
     hint(ui.programTab,"Start with server production. All includes other hosts.")
     local query=line(browser)
     ui.search=make("LineEdit",query)
@@ -1341,7 +1341,7 @@ local function mount(screen)
     ui.filterButtons={}
     local filters=line(browser)
     ui.filters=filters
-    for _,kind in ipairs({"All","Routers","Switches","Links","Servers"}) do
+    for _,kind in ipairs({"All","Routers","Switches","Firewalls","Links","Servers"}) do
         local b=button(filters,kind,function() s.filter,s.page,s.refresh=kind,1,true end)
         ui.filterButtons[#ui.filterButtons+1]={button=b,kind=kind}
     end

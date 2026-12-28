@@ -27,6 +27,7 @@ CASES = {
     "budget": "dashboard_setup",
     "midnight": "dashboard_setup",
     "disappearing_device": "dashboard_setup",
+    "firewalls": "persistence_setup",
     "program_visibility": "persistence_setup",
     "startup": "persistence_setup",
     "persistence": "persistence_setup",

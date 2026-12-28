@@ -132,6 +132,7 @@ local function identify(t,o,c,name)
     t.identity=history.saveKey(key) and key or nil
 end
 
+local hardwareKinds={[1]="Switches",[2]="Routers",[4]="Firewalls",[7]="Servers"}
 local function inventory()
     local scan=s.scan
     local list=devices(scan.links)
@@ -166,7 +167,7 @@ local function inventory()
             end
             t.index=i
             identify(t,o,c,name)
-            t.kind=scan.links and "Links" or cls==2 and "Routers" or cls==7 and "Servers" or cls==1 and "Switches" or "Other"
+            t.kind=scan.links and "Links" or hardwareKinds[cls] or "Other"
             t.address=addr~="" and addr or ("#"..(i+1))
             t.short=addr~="" and (addr.."  "..tostring(name or "")) or (tostring(name or "Link").." #"..(i+1))
             t.title=(scan.links and "Link " or "")..tostring(name or "?").." "..addr.." #"..(i+1)

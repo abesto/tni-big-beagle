@@ -12,7 +12,7 @@ local LEGACY="bb_history_v1"
 local codec=require("lib.codec")
 local retention=math.max(config.saveSlots,config.saveFleetSlots)
 local maxRecordBytes=400+config.KEEP*27+config.horizons[#config.horizons][2]*34
-local filters={All=true,Network=true,Routers=true,Switches=true,Servers=true,Links=true}
+local filters={All=true,Network=true,Routers=true,Switches=true,Firewalls=true,Servers=true,Links=true}
 local rows={[0]=true,[8]=true,[16]=true,[24]=true,[36]=true}
 
 local function defaults()
