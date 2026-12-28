@@ -44,7 +44,7 @@ local columns={
     {key="Device", label="Name", width=0, minWidth=0,
      program="Program / host", programKey="Device",
      programTip="One running program on one host. Click for history.\nSearch by program, model or address."},
-    {key=TR, label="Trav/tick", width=82, minWidth=315,
+    {key=TR, label="Used/max", width=82, minWidth=315,
      program="Out/tick", programKey="output",
      programTip="Units produced last tick / nominal units per tick.\nA dash means no fixed rate is known."},
     {key=BW, label="Net", width=54, minWidth=0,
@@ -723,29 +723,37 @@ local function diagnostics()
     end
 end
 local function deviceHeader(t)
-    local parts={}
-    local note=t.title
+    local parts,notes={},{}
     if t.link then
         parts[1]=t.medium or "Tower Link"
-        if num(t.daily) then parts[#parts+1]=fmt(t.daily).."/day" end
-        if t.active==false then parts[#parts+1]="Inactive" end
+        if num(t.daily) then parts[#parts+1]="Daily cost "..fmt(t.daily) end
+        if t.active==false then parts[#parts+1]="Inactive"
+        elseif t.active then notes[#notes+1]="Link active" end
+        if num(t.setup) then notes[#notes+1]="Setup cost "..fmt(t.setup) end
+        local peak=t.now and t.now["Link day high"]
+        if num(peak) then notes[#notes+1]="Peak today "..fmt(peak).." traversals/tick" end
     else
-        if num(t.floor) and t.floor>=0 then parts[1]="F"..t.floor end
+        if num(t.floor) and t.floor>=0 then parts[1]=string.format("Floor F%03d",t.floor) end
         if num(t.warranty) then
-            parts[#parts+1]="Warranty "..(t.warranty>0 and (t.warranty.."d") or "none")
+            local days=math.max(0,t.warranty)
+            parts[#parts+1]="Warranty "..days..(days==1 and " day left" or " days left")
         end
-        if t.condition then parts[#parts+1]=t.condition end
-        if num(t.registered) and t.registered>=0 then note=note.."\nRegistered on day "..t.registered end
-        if t.hardware and t.hardware~="" then note=note.."\nHW "..t.hardware end
+        if t.condition=="Normal" then notes[#notes+1]="No hardware fault reported"
+        elseif t.condition then parts[#parts+1]="Fault: "..t.condition end
+        if num(t.registered) and t.registered>=0 then notes[#notes+1]="Registered on day "..t.registered end
+        if t.hardware and t.hardware~="" then notes[#notes+1]="Hardware address "..t.hardware end
     end
     local cap=t.maxTraversal or (t.network and t.network[CAP])
-    if num(cap) then parts[#parts+1]="Max "..fmt(cap).." trav/tick" end
-    local summary=table.concat(parts,"  |  ")
+    if num(cap) then
+        parts[#parts+1]="Max "..fmt(cap).." traversals/tick"
+        notes[#notes+1]="Max is installed capacity. Brief peaks can exceed it."
+    end
+    local summary=table.concat(parts," | ")
     visible(ui.deviceInfo,summary~="")
     setText(ui.deviceInfo,summary)
-    hint(ui.deviceInfo,summary.."\n"..note)
+    hint(ui.deviceInfo,table.concat(notes,"\n"))
     setText(ui.device,t.short)
-    hint(ui.device,note..(t.capped and "\nSeries limit reached" or ""))
+    hint(ui.device,t.title..(t.capped and "\nSeries limit reached" or ""))
     visible(ui.copyAddress,not t.link)
     if not ui.copyUntil then setText(ui.copyAddress,"Copy") end
 end
@@ -1289,6 +1297,7 @@ local function mount(screen)
     end)
     hint(ui.copyAddress,"Add this device to the game clipboard.\nChoose its network or hardware address there.")
     ui.deviceInfo=label(container)
+    ui.deviceInfo.autowrap_mode=2
     dataFont(ui.deviceInfo)
     shadeText(ui.deviceInfo,"quiet")
     dataFont(ui.device,4)

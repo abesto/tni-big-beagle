@@ -77,18 +77,22 @@ local function linkType(o,cap)
         local size=at(sizes,i)
         if num(cap) and get(size,"link_installed_bw")==cap then
             local title=get(size,"title")
-            if type(title)=="string" and title~="" then return medium.." "..title end
+            if type(title)=="string" and title~="" then
+                if title:lower():find(medium:lower(),1,true) then return title end
+                return medium.." "..title
+            end
         end
     end
     return medium
 end
 
-local conditions={[0]="Normal",[1]="Failure",[2]="Overvoltage"}
+local conditions={[0]="Normal",[1]="General failure",[2]="Overvoltage damage"}
 local function describe(t,o,c)
     if not o then return end
     local cap=get(t.link and o or c,"installed_nbw")
     if t.link then
         if t.maxTraversal~=cap or not t.medium then t.medium=linkType(o,cap) end
+        t.setup=get(o,"setup_cost")
         t.daily=get(o,"daily_cost")
         t.active=get(o,"active")
     else
