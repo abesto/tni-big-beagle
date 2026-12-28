@@ -41,7 +41,7 @@ end
 local function realMillis(delta)
     if not s.clockChecked then
         s.clockChecked=true
-        s.clock=Time or call(Engine,"get_singleton","Time")
+        s.clock=Time
     end
     if s.clock then
         local ms=call(s.clock,"get_ticks_msec")
@@ -101,8 +101,10 @@ local function tick(poll)
         end
         s.minute,s.slot=now,math.floor(now/5)
     end
-    if not s.scan and not s.restore and (s.rescan or (#s.targets==0 and s.tick%30==0)
-        or (s.waiting and s.tick%120==0)) then
+    -- Worker polls can skip every exact multiple of the retry interval.
+    local retry=#s.targets==0 and 30 or s.waiting and 120
+    if not s.scan and not s.restore and (s.rescan or
+        (retry and s.tick>=(s.lastScanTick or 0)+retry)) then
         s.rescan=nil
         scan()
     end

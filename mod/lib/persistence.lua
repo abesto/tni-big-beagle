@@ -88,7 +88,7 @@ local function encode()
             local a=t.saved[rank]
             if a and a.last>s.slot-history.lifetime(a.key) then
                 local h=a.fleet or (t.coverage and t.coverage[a.key])
-                local chart=codec.packChart(a)
+                local chart=a.packed or codec.packChart(a)
                 local flags,flagSavings=codec.packFleet(h)
                 local line=t.identity.."\t"..a.key.."\t"..a.last.."\t"..chart.."\t"..flags.."\n"
                 if bytes+#line>config.saveBytes then
@@ -277,6 +277,9 @@ local function readRecord(scan,line)
         if s.pendingFormat==HISTORY then
             a.data=codec.expandChart(data)
             if not a.data or #a.data>config.KEEP*27 then return end
+            -- Unmatched records may be saved repeatedly before replay. Keep
+            -- their original packing so they still fit the same byte budget.
+            if not t then a.packed,a.rawSize,a.data=data,#a.data,nil end
         end
         if history.fleetKey(key) then
             a.fleet=codec.unpackFleet(flags,last,s.pendingFormat==V2)
@@ -313,7 +316,8 @@ local function restoreBatch()
             -- A save during replay still serializes the original waiting group.
             local a=job.series
             local fleet=a.fleet and codec.unpackFleet(codec.packFleet(a.fleet),a.last)
-            restore(scan,job.target,{key=a.key,last=a.last,data=a.data,fleet=fleet})
+            local data=a.data or codec.expandChart(a.packed)
+            restore(scan,job.target,{key=a.key,last=a.last,data=data,fleet=fleet})
         else
             local stop=s.pendingHistory and s.pendingHistory:find("\n",scan.cursor,true)
             if not stop or scan.records>=config.saveTargets*config.saveSeries then

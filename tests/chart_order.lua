@@ -67,3 +67,23 @@ choose(dev)
 render()
 assert(not ui.refPlot.tx.box.visible and ui.refPlot.marker.visible)
 assert(not ui.cards[1].plot.tx.box.visible and ui.cards[1].plot.marker.visible)
+
+-- A device can start with no samples, then report just one direction.
+ui.toFleet.press()
+dev.series,dev.names,dev.now={},{},{}
+choose(dev)
+render()
+assert(not ui.cards[1].key and not ui.refPlot.box.visible)
+local first=writer(dev,s.slot,dev.now)
+first(rx,42)
+render()
+assert(s.key==rx and ui.cards[1].key==rx and ui.refPlot.tx.box.visible)
+first(BW,20)
+render()
+assert(ui.cards[1].key==rx and ui.cards[2].key==BW)
+ui.toFleet.press()
+s.key=tx
+choose(dev)
+render()
+assert(s.key==rx and ui.cards[1].key==rx)
+assert(ui.cards[1].plot.scale==150 and ui.refPlot.tx.data.peak==150)

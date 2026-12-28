@@ -1,6 +1,7 @@
 local wallMs,tickMs=0,200
 local monotonic={get_ticks_msec=function() return wallMs end}
-Engine={get_singleton=function(name) assert(name=="Time") return monotonic end}
+Time=monotonic
+Engine={}
 local function arr(...)
     local a={...}
     function a:size() return #self end

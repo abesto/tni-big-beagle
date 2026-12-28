@@ -24,12 +24,22 @@ local recent=history.recent
 local value=history.value
 local sampling=require("lib.sampling")
 local scan=sampling.scan
+local function portName(key)
+    return key:match("^(.-) [rt]x / sample$")
+end
+local function availableMetric(t,key)
+    if t.series[key] then return key end
+    -- A port card includes both directions even if only one has been read.
+    local port=portName(key)
+    if port then
+        local other=port..(key:match(" rx / sample$") and " tx / sample" or " rx / sample")
+        if t.series[other] then return other end
+    end
+    return t.series[BW] and BW or t.names[1] or BW
+end
 local function choose(t)
     if not t or s.byID[t.key]~=t then return end
-    if not t.series[s.key] then s.key=t.series[BW] and BW or t.names[1] or BW end
-    if s.target~=t or ui.chartKey~=s.key then
-        ui.chartKey,ui.chartOrder=s.key,{}
-    end
+    if s.target~=t then ui.chartKey=nil end
     sampling.inspect(t)
     ui.copyUntil=nil
     s.target=t
@@ -682,9 +692,6 @@ local function defaultMetric(t)
     return BW
 end
 
-local function portName(key)
-    return key:match("^(.-) rx / sample$") or key:match("^(.-) tx / sample$")
-end
 local function chartOrder(t,key)
     -- Rank ports when opening the dashboard. New metrics can fill empty
     -- cards, but a traffic change must never move a chart the player is reading.
@@ -826,13 +833,19 @@ local function portCard(card,t,port,ref)
     paint(plot,a,top,rx,1,otherRx and 4 or 2,"RX")
     paint(plot.tx,b,top,tx,2,otherRx and 4 or 2,"TX")
 end
-local function renderCards(t,key)
+local function renderCards(t)
     ui.joinBudget=16
     timeAxis()
+    -- A device may have had no readings when the dashboard was opened.
+    local key=availableMetric(t,s.key)
+    s.key=key
+    if ui.chartKey~=key then
+        ui.chartKey,ui.chartOrder=key,{}
+    end
     local ref=s.pin
     local pinned=ref and ref~=t
     local paired=portName(key)
-    local compare=pinned and not paired and ref.series[key]~=nil
+    local compare=pinned and not paired and t.series[key]~=nil and ref.series[key]~=nil
     local reference=compare and plotData(ui.refPlot,ref,key)
     local refLimit=compare and nominal(ref,key)
     visible(ui.refRow,pinned or false)
@@ -977,7 +990,7 @@ local function render(measured)
     setText(ui.style,config.chartStyles[s.chartStyle])
     setText(ui.range,(s.bin*4).."h")
     hint(ui.range,"Cycle all charts through 4h, 8h and 24h.\n"..(5*s.bin).."m per point. Gaps mean no data.")
-    renderCards(t,s.key)
+    renderCards(t)
 end
 local function show(open)
     ui.panel.visible=open

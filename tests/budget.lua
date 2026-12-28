@@ -43,7 +43,7 @@ end
 
 -- Sandbox fallback when the Time singleton is unavailable.
 local frame=0
-Engine.get_singleton=function() return nil end
+Time=nil
 Engine.get_process_frames=function() return frame end
 Engine.get_frames_per_second=function() return 60 end
 on_game_state_ready()
@@ -52,3 +52,18 @@ assert(s.clockMode=="frames" and s.workTick==1)
 frame=60
 advance(30)
 assert(s.workTick==2)
+
+-- With one rendered frame per callback, polls fall on odd ticks. An empty
+-- world must still be revisited even when tick 30 and 60 are skipped.
+fleet=arr()
+state.link_controller=ro{links=arr()}
+Engine.get_frames_per_second=function() return 50 end
+on_game_state_ready()
+local function frames(n)
+    for i=1,n do frame=frame+1 advance(1) end
+end
+frames(150)
+assert(ui.ready and not ui.open and not s.scan and #s.targets==0)
+fleet=arr(d)
+frames(40)
+assert(s.byID.D9)

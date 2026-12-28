@@ -56,7 +56,9 @@ local function lifetime(k)
     return fleetKey(k) and math.max(config.saveFleetSlots,config.saveSlots) or config.saveSlots
 end
 local function remember(t,k,slot,v,used,cap)
-    if not t.identity or not saveKey(k) then return end
+    -- A known device can temporarily lose its address. Keep its chart in
+    -- step with fleet observations until it can be exported again.
+    if not (t.identity or t.saved) or not saveKey(k) then return end
     local saved=t.saved
     if not saved then saved={} t.saved=saved end
     local a=saved[k]

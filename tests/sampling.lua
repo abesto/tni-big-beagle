@@ -1,3 +1,22 @@
+-- Transient array errors must not publish an empty inventory. A freed
+-- object lacking an ID must not start a perpetual rescan loop.
+do
+    local lookup=ModApiV1.get_devices
+    ModApiV1.get_devices=function() error("array unavailable") end
+    scan()
+    advance(4)
+    assert(s.scan and s.byID.D9==dev)
+    ModApiV1.get_devices=function() return {size=function() error("bad size") end} end
+    advance(4)
+    assert(s.scan and s.byID.D9==dev)
+    ModApiV1.get_devices=lookup
+    fleet[2]=ro{device_hardware_class=7,logic_controller=ro(c)}
+    local version=s.inventoryVersion
+    advance(20)
+    assert(not s.scan and s.inventoryVersion==version+1 and #s.targets==2 and s.byID.D9==dev)
+    fleet[2]=nil
+end
+
 -- A producer with no native load should open on utilization before raw output.
 p.process_load=nil
 s.fields.dns={"produced_last_tick"}

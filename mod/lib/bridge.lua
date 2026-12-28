@@ -19,7 +19,8 @@ end
 local function sizeOf(a) return a:size() end
 local function itemAt(a,i) return a:get(i) end
 local function keyList(a) return a:keys() end
-local function count(a) return a and try(sizeOf,a) or 0 end
+local function size(a) if a then return try(sizeOf,a) end end
+local function count(a) return size(a) or 0 end
 local function at(a,i) if a then return try(itemAt,a,i) end end
 local function keys(a) if a then return try(keyList,a) end end
 local function num(x) return type(x)=="number" and x==x and math.abs(x)<math.huge end
@@ -67,6 +68,7 @@ return {
     get=get,
     call=call,
     count=count,
+    size=size,
     at=at,
     keys=keys,
     num=num,

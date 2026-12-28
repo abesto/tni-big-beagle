@@ -124,18 +124,31 @@ end
 local function inventory()
     local scan=s.scan
     local list=devices(scan.links)
-    local n=count(list)
+    -- A failed bridge read is not an empty inventory. Retry the batch
+    -- without evicting live targets or their history.
+    local n=bridge.size(list)
+    if not num(n) then
+        if not scan.links or list then return end
+        -- The link controller is optional. Allow a brief interruption
+        -- without blocking all future device scans if it disappears.
+        scan.missingLinks=(scan.missingLinks or 0)+1
+        if s.linkListExpected and scan.missingLinks<=3 then return end
+        n=0
+    end
+    if scan.links then s.linkListExpected=list~=nil end
     for i=scan.pos,math.min(n-1,scan.pos+config.scanBatch-1) do
         local o=at(list,i)
         local c=get(o,scan.links and "controller" or "logic_controller")
         local cls=get(o,"device_hardware_class")
         local cap=get(c,"installed_nbw")
-        if o and (scan.links or (c and (cls==2 or cls==7 or (num(cap) and cap>0)))) then
+        local eligible=o and (scan.links or (c and (cls==2 or cls==7 or (num(cap) and cap>0))))
+        -- A list index cannot identify a device after removals or reordering.
+        local uid=eligible and id(o)
+        if uid then
             local name=get(o,scan.links and "link_descript" or "product_name")
             local addr=scan.links and "" or tostring(get(c,"nw_or_hw_addr") or "")
-            local uid=id(o)
-            local key=(scan.links and "L" or "D")..tostring(uid or i)
-            local t=uid and s.byID[key]
+            local key=(scan.links and "L" or "D")..tostring(uid)
+            local t=s.byID[key]
             if not t then
                 t={names={},series={},prev={},tags={},key=key,uid=uid,
                    link=scan.links,now={},n=0}
@@ -183,6 +196,7 @@ local function inventory()
     end
     s.order,s.fast,s.sweepSlot=order,false,nil
     s.inventoryVersion=(s.inventoryVersion or 0)+1
+    s.lastScanTick=s.tick
     s.targets,s.byID,s.scan,s.pos=scan.items,scan.byID,nil,0
     if s.pin and s.byID[s.pin.key]~=s.pin then s.pin=nil end
     s.refresh,s.dirty=true,true
