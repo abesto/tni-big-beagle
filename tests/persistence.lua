@@ -3,7 +3,7 @@ exitHook()
 fleet=arr(host("BB0",42,0))
 on_save_import(later)
 on_game_state_ready()
-assert(snapshot().bb_history_v2==later.bb_history_v2)
+assert(snapshot().bb_history_v3==later.bb_history_v3)
 advance(160)
 local target=s.byID.D42
 assert(s.programs and s.manual==16 and not s.grouped and s.bin==2 and s.horizon==2)
@@ -32,14 +32,14 @@ fleet=arr(host("BB0",44,0),host("BB0",45,0))
 on_save_import(first)
 advance(60)
 assert(chart(s.byID.D44,BW).peak==0 and chart(s.byID.D45,BW).peak==0)
-assert(not snapshot().bb_history_v2:find("BB0"))
+assert(not snapshot().bb_history_v3:find("BB0"))
 local invalid=blank()
 invalid.bb_settings_v1="1,8,14,3,1,7,All,2,0,x,1,1"
-invalid.bb_history_v2="bogus\nD3:BB0R5\tBandwidth %\t4752\tnope\n"
+invalid.bb_history_v3="bogus\nD3:BB0R5\tBandwidth %\t4752\tnope\n"
 fleet=arr(host("BB0",46,0))
 on_save_import(invalid)
 advance(60)
-invalid.bb_history_v2=string.rep("a",config.saveBytes)
+invalid.bb_history_v3=string.rep("a",config.saveBytes)
 on_save_import(invalid)
 advance(60)
 assert(not s.pendingHistory)
@@ -82,10 +82,10 @@ local start=timer_ms()
 s.manual,s.bin,s.horizon=8,6,5
 local full=snapshot()
 local elapsed=timer_ms()-start
-assert(#full.bb_history_v2>10000 and #full.bb_history_v2<=config.saveBytes)
+assert(#full.bb_history_v3>10000 and #full.bb_history_v3<=config.saveBytes)
 local orig=config.saveBytes
 config.saveBytes=4096
-assert(#snapshot().bb_history_v2<=4096)
+assert(#snapshot().bb_history_v3<=4096)
 config.saveBytes=orig
 exitHook()
 start=timer_ms()
@@ -112,7 +112,7 @@ assert(not s.world and not s.linkList and not s.deviceList)
 for _,msg in ipairs(logs) do
     assert(not msg:find("UI callback:") and not msg:find("stopped:") and not msg:find("save .* failed:"),msg)
 end
-report(#full.bb_history_v2,elapsed,import,maxTick)
+report(#full.bb_history_v3,elapsed,import,maxTick)
 exitHook()
 state.connect=function() return 1 end
 on_game_state_ready()

@@ -86,7 +86,7 @@ python -m pip install --only-binary=:all: -r tests/requirements.txt
 python tests/run.py
 ```
 
-The tests run the packaged entry point against a mock Godot bridge. They cover dashboard interactions, disappearing devices, persistence and a 107-target workload. Run `python tests/profile.py` to measure Lua work and slot coverage for 107 targets. The mock assumes 60 callbacks per real second and 80, 40 and 20 callbacks per five-minute slot at 1×, 2× and 4×. These timings exclude the game engine. Check the launcher, save reload and shutdown in the game before publishing.
+The tests run the packaged entry point against a mock Godot bridge. They cover dashboard interactions, disappearing devices, persistence and a 107-target workload. Run `python tests/profile.py` to measure Lua work and slot coverage for 107 targets. The mock assumes 60 callbacks per real second and 80, 40 and 20 callbacks per five-minute slot at 1×, 2× and 4×. Run `python tests/profile.py --history` to measure a week of dense and sparse readings across 107 targets, including the median of five exports. These timings exclude the game engine. Check the launcher, save reload and shutdown in the game before publishing.
 
 ## Release
 

@@ -12,7 +12,7 @@ local function check(t,key,peak,full,n)
 end
 check(s.byID.D9,BW,135,2,3)
 local upgraded=snapshot()
-assert(upgraded.bb_history_v1=="" and upgraded.bb_history_v2~="")
+assert(upgraded.bb_history_v1=="" and upgraded.bb_history_v3~="")
 on_save_import(upgraded)
 advance(40)
 check(s.byID.D9,BW,135,2,3)
@@ -67,7 +67,7 @@ check(s.byID.D9,BW,120,1,719)
 assert(chart(s.byID.D9,BW).n==12)
 
 local corrupt=blank()
-corrupt.bb_history_v2="D3:BB0R5\tBandwidth %\t"..last.."\t~bad;\tF,0:120\n"..
+corrupt.bb_history_v3="D3:BB0R5\tBandwidth %\t"..last.."\t~bad;\tF,0:120\n"..
     "D3:BB0R5\tdns [1] output %\t"..last.."\t|\tF,2:120\n"
 on_save_import(corrupt)
 advance(40)

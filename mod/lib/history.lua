@@ -1,5 +1,6 @@
 local s=require("lib.state")
 local config=require("lib.config")
+local codec=require("lib.codec")
 local W=config.W
 local KEEP=config.KEEP
 local BW=config.BW
@@ -13,7 +14,7 @@ local WEEK=horizons[#horizons][2]
 local function observe(t,k,slot,v)
     t.coverage=t.coverage or {}
     local h=t.coverage[k]
-    if not h then h={data="",peaks={},first=1,lastPeak=0} t.coverage[k]=h end
+    if not h then h={peaks={},first=1,lastPeak=0} t.coverage[k]=h end
     -- Keep only peaks that can win a future rolling window. Later, higher
     -- samples outlive earlier ones. The ring is bounded even on a long decline.
     local q=h.peaks
@@ -29,11 +30,7 @@ local function observe(t,k,slot,v)
     q[wrap(h.lastPeak,WEEK)]={slot=slot,v=v}
     local mark=v>=100 and "F" or "o"
     local gap=h.last and slot-h.last or WEEK
-    if gap==0 then
-        if mark=="o" or h.data:sub(-1)=="F" then return end
-        h.data=h.data:sub(1,-2).."F"
-    elseif gap>=WEEK or gap<0 then h.data=mark
-    else h.data=h.data:sub(gap-WEEK)..string.rep("-",gap-1)..mark end
+    if not codec.markSlot(h,gap,mark) then return end
     h.last,h.cached=slot,nil
 end
 local function coverage(t,key)
@@ -41,7 +38,7 @@ local function coverage(t,key)
     local width=horizons[s.horizon][2]
     if not h or s.slot-h.last>=width then return nil,0 end
     if h.cached~=s.slot or h.width~=width then
-        local data=h.data:sub(s.slot-h.last-width)
+        local data=codec.flagsFor(h,width-(s.slot-h.last))
         local _,full=data:gsub("F","")
         local _,missing=data:gsub("-","")
         h.full,h.n,h.cached,h.width=full,#data-missing,s.slot,width
@@ -49,7 +46,6 @@ local function coverage(t,key)
     return h.full,h.n
 end
 
-local codec=require("lib.codec")
 local function saveKey(k)
     return #k>0 and #k<=180 and not k:find("%c")
 end
@@ -59,7 +55,7 @@ end
 local function lifetime(k)
     return fleetKey(k) and math.max(config.saveFleetSlots,config.saveSlots) or config.saveSlots
 end
-local function remember(t,k,slot,v)
+local function remember(t,k,slot,v,used,cap)
     if not t.identity or not saveKey(k) then return end
     local saved=t.saved
     if not saved then saved={} t.saved=saved end
@@ -79,25 +75,8 @@ local function remember(t,k,slot,v)
         saved[k]=a
         saved[#saved+1]=a
     end
-    local width=config.saveSlots
-    local gap=a.last and slot-a.last or width
-    if gap>=width or gap<0 then
-        a.data,a.count="",0
-    elseif gap==0 then
-        a.data=a.data:sub(1,-1-a.tail)
-        a.count=a.count-1
-    else
-        -- Trim whole tokens so the save callback only concatenates ready strings.
-        local start=1
-        for i=1,a.count+gap-width do
-            if a.data:byte(start)==126 then start=a.data:find(";",start,true) end
-            start=start+1
-        end
-        a.data=a.data:sub(start)..string.rep(" ",gap-1)
-        a.count=math.min(width-1,a.count+gap-1)
-    end
-    local token=codec.token(v)
-    a.data,a.count,a.tail,a.last=a.data..token,a.count+1,#token,slot
+    codec.append(a,codec.token(v,used,cap),a.last and slot-a.last or config.saveSlots)
+    a.last=slot
 end
 
 local function writer(t,slot,row,minute,chartOnly)
@@ -107,7 +86,7 @@ local function writer(t,slot,row,minute,chartOnly)
         for _,values in pairs(t.series) do values[slotIndex]=nil end
         t.tags[slotIndex]=slot
     end
-    local function put(k,v)
+    local function put(k,v,used,cap)
         if not num(v) then return end
         local values=t.series[k]
         if not values then
@@ -123,7 +102,7 @@ local function writer(t,slot,row,minute,chartOnly)
         row[k]=v
         if not values[slotIndex] or v>values[slotIndex] then
             values[slotIndex]=v
-            remember(t,k,slot,v)
+            remember(t,k,slot,v,used,cap)
         end
     end
     return put

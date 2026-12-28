@@ -4,7 +4,8 @@ local bridge=require("lib.bridge")
 local history=require("lib.history")
 local log=bridge.log
 local SETTINGS="bb_settings_v1"
-local HISTORY="bb_history_v2"
+local HISTORY="bb_history_v3"
+local V2="bb_history_v2"
 local LEGACY="bb_history_v1"
 local codec=require("lib.codec")
 local retention=math.max(config.saveSlots,config.saveFleetSlots)
@@ -59,7 +60,7 @@ local function encode()
     if s.pendingHistory then return s.pendingHistory end
     if not s.slot then return "" end
     local ids,records={},{}
-    local bytes=0
+    local bytes,raw=0,0
     for _,t in ipairs(s.targets) do
         local id=t.identity
         if id then ids[id]=(ids[id] or 0)+1 end
@@ -83,43 +84,48 @@ local function encode()
             local a=t.saved[rank]
             if a and a.last>s.slot-history.lifetime(a.key) then
                 local h=a.fleet or (t.coverage and t.coverage[a.key])
-                local line=t.identity.."\t"..a.key.."\t"..a.last.."\t"..a.data.."\t"..codec.packFleet(h).."\n"
+                local chart=codec.packChart(a)
+                local flags,flagSavings=codec.packFleet(h)
+                local line=t.identity.."\t"..a.key.."\t"..a.last.."\t"..chart.."\t"..flags.."\n"
                 if bytes+#line>config.saveBytes then
                     log("save history cap reached at "..bytes.." bytes")
-                    return table.concat(records)
+                    return table.concat(records),raw
                 end
+                raw=raw+#line+(a.rawSize or #a.data)-#chart+flagSavings
                 records[#records+1]=line
                 bytes=bytes+#line
             end
         end
     end
-    return table.concat(records)
+    return table.concat(records),raw
 end
 
 local function export(data)
-    local payload=encode()
+    local payload,raw=encode()
     data[SETTINGS]=settings()
-    local legacy=s.pendingHistory and s.pendingLegacy
-    data[LEGACY]=legacy and payload or ""
-    data[HISTORY]=legacy and "" or payload
-    log("saved "..#payload.." history bytes")
+    local key=s.pendingHistory and s.pendingFormat or HISTORY
+    data[LEGACY]=key==LEGACY and payload or ""
+    data[V2]=key==V2 and payload or ""
+    data[HISTORY]=key==HISTORY and payload or ""
+    local stats=raw and raw>0 and string.format(" (before packing %d, saving %.1f%%)",raw,100*(1-#payload/raw)) or ""
+    log("saved "..#payload.." history bytes"..stats)
 end
 local function read(data,key)
     local v=data:get(key,"")
     return type(v)=="string" and v or ""
 end
 local function decode(data)
-    local payload=read(data,HISTORY)
-    local legacy=payload==""
-    if legacy then payload=read(data,LEGACY) end
+    local format,payload=HISTORY,read(data,HISTORY)
+    if payload=="" then format,payload=V2,read(data,V2) end
+    if payload=="" then format,payload=LEGACY,read(data,LEGACY) end
     if #payload>config.saveBytes then payload="" end
-    return {prefs=read(data,SETTINGS),payload=payload,legacy=legacy}
+    return {prefs=read(data,SETTINGS),payload=payload,format=format}
 end
 local function apply(save)
     defaults()
     applySettings(save.prefs)
     s.waiting=nil
-    s.pendingLegacy=save.legacy
+    s.pendingFormat=save.format
     s.pendingHistory=save.payload~="" and save.payload or nil
 end
 
@@ -180,8 +186,10 @@ local function restore(t,a)
             a.data=table.concat(tokens)
         end
         a.count=math.max(1,a.last-first+1)
-        a.tail=#codec.token(samples[#samples])
         if first>a.last then a.data=codec.token(samples[#samples]) end
+        local tail=a.data:match("~[^;]*;$")
+        a.tail=tail and #tail or 1
+        codec.reindex(a)
         t.saved=t.saved or {}
         t.saved[key]=a
         t.saved[#t.saved+1]=a
@@ -203,10 +211,11 @@ local function restore(t,a)
             local p=newer.first
             -- For a discarded peak, only its saturation flag matters. A later
             -- candidate dominates it for every window that still contains it.
-            for i=1,#newer.data do
-                local slot=newer.last-#newer.data+i
+            local flags=codec.flagsFor(newer,week)
+            for i=1,#flags do
+                local slot=newer.last-#flags+i
                 local peak=p<=newer.lastPeak and newer.peaks[bridge.wrap(p,week)]
-                local mark=newer.data:sub(i,i)
+                local mark=flags:sub(i,i)
                 if slot>=a.last and mark~="-" then
                     local v=peak and peak.slot==slot and peak.v or mark=="F" and 100 or 0
                     history.observe(t,key,slot,v)
@@ -245,7 +254,7 @@ local function readRecord(scan,line)
     if t==false or (t and t.series[key]) then return end
     local data,flags=text:match("^([^\t]+)\t(.*)$")
     local a={key=key,last=last,data=data}
-    if s.pendingLegacy then
+    if s.pendingFormat==LEGACY then
         local values=codec.unpackChart(text,true)
         if not values then return end
         local tokens,temp={},{}
@@ -254,11 +263,17 @@ local function readRecord(scan,line)
             if v and history.fleetKey(key) then history.observe(temp,key,last-#values+i,v) end
         end
         a.data,a.fleet=table.concat(tokens),temp.coverage and temp.coverage[key]
-    elseif not data or #data>config.KEEP*27 then return
-    elseif history.fleetKey(key) then
-        a.fleet=codec.unpackFleet(flags,last)
-        if not a.fleet then return end
-    elseif flags~="" then return end
+    else
+        if not data or #data>config.KEEP*27+1 then return end
+        if s.pendingFormat==HISTORY then
+            a.data=codec.expandChart(data)
+            if not a.data or #a.data>config.KEEP*27 then return end
+        end
+        if history.fleetKey(key) then
+            a.fleet=codec.unpackFleet(flags,last,s.pendingFormat==V2)
+            if not a.fleet then return end
+        elseif flags~="" then return end
+    end
     if t then
         if not t.saved or #t.saved<config.saveSeries then restore(t,a) end
         return

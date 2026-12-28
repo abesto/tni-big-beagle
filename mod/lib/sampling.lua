@@ -146,7 +146,7 @@ local function network(t,slot,o,c)
     local put=writer(t,slot,row,s.minute)
     local used=get(c,"nbw_used_last_tick")
     local cap=t.link and get(o,"installed_nbw") or get(c,"installed_nbw")
-    if num(used) and num(cap) and cap>0 then put(BW,100*used/cap) end
+    if num(used) and num(cap) and cap>0 then put(BW,100*used/cap,used,cap) end
     put("Traversals / tick",used)
     put("Capacity / tick",cap)
     put("Wasted / tick",get(c,"nbw_wasted_last_tick"))
@@ -229,11 +229,11 @@ local function sample(t,slot)
         local cpu,total=get(c,"cpu_load"),get(c,"total_cpu_capacity")
         put("Device cpu_load",cpu)
         put("Device total_cpu_capacity",total)
-        if num(cpu) and num(total) and total>0 then put("CPU allocation %",100*cpu/total) end
+        if num(cpu) and num(total) and total>0 then put("CPU allocation %",100*cpu/total,cpu,total) end
         local mem,ram=get(c,"used_memory"),get(c,"total_mem_capacity")
         put("Memory used",mem)
         put("Memory capacity",ram)
-        if num(mem) and num(ram) and ram>0 then put("Memory %",100*mem/ram) end
+        if num(mem) and num(ram) and ram>0 then put("Memory %",100*mem/ram,mem,ram) end
         extra(c,"Device ","controller")
     end
     local prgs=get(c,"running_programs")
@@ -268,7 +268,7 @@ local function sample(t,slot)
             local rate=get(p,"produce_factor")
             local traffic=get(p,"require_user_traffic")
             prog.rate=not traffic and num(rate) and rate>0 and rate or nil
-            if prog.rate then put(utilKey,100*output/prog.rate) end
+            if prog.rate then put(utilKey,100*output/prog.rate,output,prog.rate) end
             if not prog.hasOutput then
                 prog.hasOutput=true
                 if s.programs then s.refresh=true end
