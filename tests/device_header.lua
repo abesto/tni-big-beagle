@@ -11,6 +11,7 @@ ModApiV1.get_base_ui=function()
 end
 choose(dev)
 render()
+assert(ui.deviceInfo.visible and not ui.deviceInfo.clip_text and ui.deviceInfo.custom_minimum_size.y>0)
 assert(ui.deviceInfo.text=="Floor F000 | Warranty 5 days left | Max 40 traversals/tick",ui.deviceInfo.text)
 assert(ui.deviceInfo.tooltip_text:find("AB12") and ui.deviceInfo.tooltip_text:find("day 3"))
 assert(ui.copyAddress.visible and not copied)

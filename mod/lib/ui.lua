@@ -1297,7 +1297,10 @@ local function mount(screen)
     end)
     hint(ui.copyAddress,"Add this device to the game clipboard.\nChoose its network or hardware address there.")
     ui.deviceInfo=label(container)
+    -- A wrapped, clipped Godot Label can shrink to a single pixel in a VBox.
+    ui.deviceInfo.clip_text=false
     ui.deviceInfo.autowrap_mode=2
+    ui.deviceInfo.custom_minimum_size=size(0,(ui.dataSize or 14)+5)
     dataFont(ui.deviceInfo)
     shadeText(ui.deviceInfo,"quiet")
     dataFont(ui.device,4)
