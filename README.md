@@ -39,6 +39,8 @@ For example, **Full 3/12** means three of twelve observed slots hit capacity. A 
 
 Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
 
+Choose **Programs → Hide...** and click a program name to hide it on every host. Click **Done** to return. Hidden programs no longer affect host rankings or the flat list. Sampling and device charts stay unchanged. To bring a program back, open **Hidden** and click its name again. Each save remembers its own choices.
+
 ## Compare two devices
 
 Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, the charts share a time window and scale. **Metrics** lets you search for ports, programs and other counters. Hover over a reading or bar for context.

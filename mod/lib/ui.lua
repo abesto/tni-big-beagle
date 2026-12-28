@@ -202,31 +202,52 @@ local function hostPages(list,limit)
     end
     return pages,#groups
 end
+local function programNames()
+    local names,seen={},{}
+    local function add(name)
+        if not seen[name] then
+            seen[name]=true
+            names[#names+1]=name
+        end
+    end
+    for name in pairs(s.hiddenPrograms) do add(name) end
+    for _,host in ipairs(s.targets) do
+        for _,p in ipairs(host.programs or {}) do add(p.release) end
+    end
+    table.sort(names)
+    return names
+end
 local function rebuild()
     local list={}
+    local picker=s.mode=="visibility"
     local metrics=s.mode=="metrics"
     local query=(ui.search.text or ""):lower()
     local source=metrics and (s.target and s.target.names or {}) or s.targets
-    if s.programs and not metrics then
+    if picker then
+        source=programNames()
+    elseif s.programs and not metrics then
         s.loadColumn=false
         source={}
         for _,host in ipairs(s.targets) do
             for _,p in ipairs(host.programs or {}) do
-                if p.hasLoad or p.hasOutput or s.includeAll then source[#source+1]=p end
+                if not s.hiddenPrograms[p.release] and (p.hasLoad or p.hasOutput or s.includeAll) then
+                    source[#source+1]=p
+                end
             end
         end
     end
+    local simple=picker or metrics
     s.total=#source
     for _,item in ipairs(source) do
-        local title=metrics and item or item.title
-        local match=metrics or s.filter=="All" or item.kind==s.filter
+        local title=simple and item or item.title
+        local match=simple or s.filter=="All" or item.kind==s.filter
             or (s.filter=="Network" and item.kind~="Servers")
         if match and title:lower():find(query,1,true) then
             list[#list+1]=item
-            if not metrics and s.programs and item.hasLoad then s.loadColumn=true end
+            if not simple and s.programs and item.hasLoad then s.loadColumn=true end
         end
     end
-    if not metrics then
+    if not simple then
         local col=columns[s.sort]
         local k=s.programs and col.programKey or col.key
         local rank={}
@@ -252,7 +273,7 @@ local function rebuild()
     end
     s.list=list
     s.groups=nil
-    if s.programs and not metrics and s.grouped then
+    if s.programs and not simple and s.grouped then
         s.groups,s.hostCount=hostPages(list,s.pageSize)
     end
     s.pages=s.groups and #s.groups or math.max(1,math.ceil(#list/s.pageSize))
@@ -264,7 +285,7 @@ local function browse(mode)
     s.mode,s.page,s.refresh=mode,1,true
     s.query=""
     ui.search.text=""
-    ui.search.placeholder_text=mode=="metrics" and "Find a metric or program" or s.programs and "Program, model or @address" or "Find model or @address"
+    ui.search.placeholder_text=mode=="visibility" and "Find a program" or mode=="metrics" and "Find a metric or program" or s.programs and "Program, model or @address" or "Find model or @address"
 end
 local function backToFleet()
     local saved=s.origin
@@ -458,12 +479,13 @@ local function fleetCells(r,item)
         end
     end
 end
-local function renderTable(metrics,t)
+local function renderTable(simple,t)
+    local picker=s.mode=="visibility"
     if s.refresh then rebuild() end
     local start=(s.page-1)*s.pageSize
-    local info=metrics and t.title or s.programs and (#s.list.." / "..s.total.."   "..s.filter..(s.loadColumn and "   |   Program load" or "   |   Output / nominal per tick")) or (#s.list.." / "..#s.targets.."   "..s.filter..
+    local info=picker and "Click to hide or show on all hosts" or simple and t.title or s.programs and (#s.list.." / "..s.total.."   "..s.filter..(s.loadColumn and "   |   Program load" or "   |   Output / nominal per tick")) or (#s.list.." / "..#s.targets.."   "..s.filter..
         (ui.mask[5] and "   |   Full = saturated / observed" or "   |   Click a heading to sort"))
-    visible(ui.horizon,not metrics and ui.mask[4])
+    visible(ui.horizon,not simple and ui.mask[4])
     setText(ui.horizon,"Range "..horizons[s.horizon][1])
     local grouped=s.groups and s.groups[s.page]
     if grouped then
@@ -471,7 +493,7 @@ local function renderTable(metrics,t)
     end
     setText(ui.info,info)
     setText(ui.groupToggle,s.grouped and "Flat list" or "By host")
-    visible(ui.tabs,not metrics)
+    visible(ui.tabs,not simple)
     shadeText(ui.networkTab,s.programs and "ink" or "green")
     shadeText(ui.programTab,s.programs and "green" or "ink")
     for _,f in ipairs(ui.filterButtons) do
@@ -479,9 +501,16 @@ local function renderTable(metrics,t)
     end
     setText(ui.networkTab,"Network")
     setText(ui.programTab,"Programs")
-    visible(ui.programFilters,s.programs and not metrics)
+    visible(ui.programFilters,s.programs and not simple)
+    visible(ui.hidePrograms,s.programs and not simple)
+    if s.programs and not simple then
+        local count=0
+        for _ in pairs(s.hiddenPrograms) do count=count+1 end
+        setText(ui.hidePrograms,count>0 and ("Hidden "..count) or "Hide...")
+        shadeText(ui.hidePrograms,count>0 and "amber" or "ink")
+    end
     setText(ui.allPrograms,s.includeAll and "Show producers" or "Show all")
-    visible(ui.headers,not metrics)
+    visible(ui.headers,not simple)
     for i,b in ipairs(ui.sorters) do
         visible(b,ui.mask[i])
         shadeText(b,s.sort==i and (s.programs and "lilac" or "sea") or "ink")
@@ -493,7 +522,7 @@ local function renderTable(metrics,t)
         hint(b,note.."\nClick to sort. Click again to reverse.")
         setText(b,label..(s.sort==i and (s.desc and " v" or " ^") or ""))
     end
-    local signature=ui.signature..tostring(metrics)..tostring(s.programs)..tostring(s.grouped)
+    local signature=ui.signature..s.mode..tostring(s.programs)..tostring(s.grouped)
     for i,r in ipairs(ui.rows) do
         local item
         if grouped then item=grouped[i]
@@ -505,8 +534,8 @@ local function renderTable(metrics,t)
             r.item,r.signature=item,signature
             r.line.visible=item~=nil
             if item then
-                local title=metrics and item or item.title
-                local text=metrics and item or item.short
+                local title=simple and item or item.title
+                local text=simple and item or item.short
                 if grouped and not heading then text="    "..item.name end
                 setText(r.name,text)
                 shadeText(r.name,heading and "sea" or "ink")
@@ -514,12 +543,19 @@ local function renderTable(metrics,t)
                 hint(r.name,"Open device dashboard\n"..title)
                 for j=2,#columns do
                     if heading then r.cells[j].visible=j==2
-                    else r.cells[j].visible=metrics and j==2 or (not metrics and ui.mask[j]) end
+                    else r.cells[j].visible=simple and j==2 or (not simple and ui.mask[j]) end
                 end
             end
         end
         if item then
-            if metrics then
+            if picker then
+                local hidden=s.hiddenPrograms[item]
+                local action=(hidden and "Show " or "Hide ")..item.." on all hosts"
+                setText(r.cells[2],hidden and "Hidden" or "Shown")
+                shadeText(r.cells[2],hidden and "amber" or "sea")
+                hint(r.name,action)
+                hint(r.cells[2],action)
+            elseif simple then
                 setText(r.cells[2],metricValue(t,item))
                 shadeText(r.cells[2],tone(item,value(t,item)))
                 hint(r.name,tip(item).."\n"..context(t,item))
@@ -547,7 +583,7 @@ local function renderTable(metrics,t)
     setText(ui.pages,s.page.." / "..s.pages)
     setText(ui.lines,s.manual and (s.manual.." rows") or ("Auto "..s.pageSize))
     visible(ui.empty,#s.list==0)
-    setText(ui.empty,s.scan and "Reading inventory..." or s.programs and not metrics and "No matches. Try All or Show all." or "No matches")
+    setText(ui.empty,s.scan and "Reading inventory..." or s.programs and not simple and "No matches. Check filters and hidden programs." or "No matches")
 end
 
 local function programMetric(p)
@@ -686,15 +722,17 @@ local function render(measured)
     local t=s.target
     local detail=s.mode=="chart" and t~=nil
     local metrics=s.mode=="metrics"
-    setText(ui.heading,metrics and "BIG BEAGLE  /  METRICS" or detail and "BIG BEAGLE  /  DEVICE" or "BIG BEAGLE  /  FLEET")
+    local picker=s.mode=="visibility"
+    setText(ui.heading,picker and "BIG BEAGLE  /  PROGRAMS" or metrics and "BIG BEAGLE  /  METRICS" or detail and "BIG BEAGLE  /  DEVICE" or "BIG BEAGLE  /  FLEET")
     visible(ui.detail,detail)
     visible(ui.browser,not detail)
     diagnostics()
-    visible(ui.back,metrics)
+    visible(ui.back,metrics or picker)
+    setText(ui.back,picker and "Done" or "< Back to device")
     visible(ui.filters,not detail and not metrics and not s.programs)
     if not detail then
         if not measured then layout() end
-        renderTable(metrics,t)
+        renderTable(metrics or picker,t)
         return
     end
     local ref=s.pin
@@ -1054,7 +1092,9 @@ local function mount(screen)
     titleFont(ui.search,16)
     ui.search.size_flags_horizontal=3
     ui.search.clear_button_enabled=true
-    ui.back=button(query,"< Back to device",function() choose(s.target) end)
+    ui.back=button(query,"< Back to device",function()
+        if s.mode=="visibility" then backToFleet() else choose(s.target) end
+    end)
     ui.filterButtons={}
     local filters=line(browser)
     ui.filters=filters
@@ -1076,6 +1116,11 @@ local function mount(screen)
         s.page,s.refresh=1,true
         ui.tableScroll.scroll_vertical=0
     end)
+    ui.hidePrograms=button(query,"Hide...",function()
+        s.origin={page=1,query=s.query,scroll=0}
+        browse("visibility")
+    end)
+    hint(ui.hidePrograms,"Hide programs across all hosts. Device charts and sampling stay unchanged.")
     hint(ui.groupToggle,"Switch between host groups and a global ranking.\nThe first matching row determines each host's rank.")
     hint(ui.allPrograms,"Include running programs without output counters.\nA dash means unavailable, not zero.")
     rule(browser)
@@ -1124,6 +1169,11 @@ local function mount(screen)
         local hit=button(group," ",function()
             local item=ui.rows[i].item
             if not item or ui.search.text~=s.query then return end
+            if s.mode=="visibility" then
+                if s.hiddenPrograms[item] then s.hiddenPrograms[item]=nil
+                else s.hiddenPrograms[item]=true end
+                return
+            end
             if s.mode=="fleet" then
                 s.origin={page=s.page,query=s.query,scroll=view.scroll_vertical or 0}
             end

@@ -3,6 +3,7 @@ local config=require("lib.config")
 local bridge=require("lib.bridge")
 local history=require("lib.history")
 local log=bridge.log
+local HIDDEN="bb_hidden_programs_v1"
 local SETTINGS="bb_settings_v1"
 local HISTORY="bb_history_v3"
 local V2="bb_history_v2"
@@ -14,6 +15,7 @@ local filters={All=true,Network=true,Routers=true,Switches=true,Servers=true,Lin
 local rows={[0]=true,[8]=true,[16]=true,[24]=true,[36]=true}
 
 local function defaults()
+    s.hiddenPrograms={}
     s.budget=config.defaultBudget
     s.horizon,s.bin,s.programs,s.grouped,s.includeAll,s.manual=1,1,false,true,false,nil
     s.views={{filter="Network",sort=3,desc=true},{filter="Servers",sort=3,desc=true}}
@@ -103,6 +105,10 @@ end
 local function export(data)
     local payload,raw=encode()
     data[SETTINGS]=settings()
+    local names={}
+    for name in pairs(s.hiddenPrograms) do names[#names+1]=name end
+    table.sort(names)
+    data[HIDDEN]=table.concat(names,"\n")
     local key=s.pendingHistory and s.pendingFormat or HISTORY
     data[LEGACY]=key==LEGACY and payload or ""
     data[V2]=key==V2 and payload or ""
@@ -119,11 +125,12 @@ local function decode(data)
     if payload=="" then format,payload=V2,read(data,V2) end
     if payload=="" then format,payload=LEGACY,read(data,LEGACY) end
     if #payload>config.saveBytes then log("history too large: "..#payload.." bytes") payload="" end
-    return {prefs=read(data,SETTINGS),payload=payload,format=format}
+    return {hidden=read(data,HIDDEN),prefs=read(data,SETTINGS),payload=payload,format=format}
 end
 local function apply(save)
     defaults()
     applySettings(save.prefs)
+    for name in (save.hidden or ""):gmatch("[^\n]+") do s.hiddenPrograms[name]=true end
     s.waiting=nil
     log(save.payload=="" and "no saved history" or "history import "..#save.payload.." bytes ("..save.format..")")
     s.pendingFormat=save.format

@@ -259,7 +259,7 @@ local function sample(t,slot)
         local prog=programs[i+1]
         if not prog or prog.outKey~=outKey or prog.address~=t.address then
             local name=release..(seen[release]>1 and (" #"..seen[release]) or "")
-            prog={name=name,host=t,address=t.address,kind=t.kind,short=name.."  "..t.address,
+            prog={release=release,name=name,host=t,address=t.address,kind=t.kind,short=name.."  "..t.address,
                 title=name.." on "..t.title,outKey=outKey,utilKey=utilKey,loadKey=prefix.."process_load"}
             programs[i+1]=prog
             if s.programs then s.refresh=true end
