@@ -173,9 +173,10 @@ local function restore(scan,t,a)
     local key=a.key
     if a.last<=s.slot-history.lifetime(key) then return end
     local live=t.series[key]
-    if not live and #t.names>=config.maxSeries then return end
     local samples=codec.unpackChart(a.data,false)
     if not samples then return end
+    if not live and not history.makeRoom(t,s.slot) then return end
+    if t.saved and not t.saved[key] and #t.saved>=config.saveSeries then return end
     local savedLast=a.last
     local start=a.last-#samples+1
     local first=math.max(start,s.slot-config.saveSlots+1)
@@ -287,7 +288,7 @@ local function readRecord(scan,line)
         elseif flags~="" then return end
     end
     if t then
-        if not t.saved or t.saved[key] or #t.saved<config.saveSeries then restore(scan,t,a) end
+        restore(scan,t,a)
         return
     end
     local group=scan.waiting[id]

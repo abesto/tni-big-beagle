@@ -55,10 +55,13 @@ end
 local function lifetime(k)
     return fleetKey(k) and math.max(config.saveFleetSlots,config.saveSlots) or config.saveSlots
 end
+local function removeSaved(saved,i)
+    local record=table.remove(saved,i)
+    saved[record.key]=nil
+end
 local function remember(t,k,slot,v,used,cap)
-    -- A known device can temporarily lose its address. Keep its chart in
-    -- step with fleet observations until it can be exported again.
-    if not (t.identity or t.saved) or not saveKey(k) then return end
+    -- Hardware addresses can arrive after the first sample. Export checks uniqueness.
+    if not saveKey(k) then return end
     local saved=t.saved
     if not saved then saved={} t.saved=saved end
     local a=saved[k]
@@ -66,8 +69,7 @@ local function remember(t,k,slot,v,used,cap)
         if #saved>=config.saveSeries then
             for i,old in ipairs(saved) do
                 if old.last<=slot-lifetime(old.key) then
-                    saved[old.key]=nil
-                    table.remove(saved,i)
+                    removeSaved(saved,i)
                     break
                 end
             end
@@ -81,6 +83,26 @@ local function remember(t,k,slot,v,used,cap)
     a.last=slot
 end
 
+local function makeRoom(t,slot)
+    if #t.names<config.maxSeries then return true end
+    for i,k in ipairs(t.names) do
+        local oldest=slot-(fleetKey(k) and WEEK or KEEP)+1
+        -- Pre-0.2 port totals cannot be converted to rates without elapsed time.
+        if k:match(" [rt]x / sample$") or t.lastSeen[k]<oldest*5 then
+            table.remove(t.names,i)
+            t.series[k],t.lastSeen[k]=nil,nil
+            if t.coverage then t.coverage[k]=nil end
+            if t.rates then t.rates[k]=nil end
+            if t.saved and t.saved[k] then
+                for j,a in ipairs(t.saved) do
+                    if a.key==k then removeSaved(t.saved,j) break end
+                end
+            end
+            return true
+        end
+    end
+end
+
 local function writer(t,slot,row,minute)
     local slotIndex=wrap(slot,KEEP)
     -- Each slot holds maxima. A separate latest row drives the live readout.
@@ -92,7 +114,7 @@ local function writer(t,slot,row,minute)
         if not num(v) then return end
         local values=t.series[k]
         if not values then
-            if #t.names>=config.maxSeries then t.capped=true return end
+            if not makeRoom(t,slot) then t.capped=true return end
             values={}
             t.series[k]=values
             t.names[#t.names+1]=k
@@ -136,7 +158,9 @@ end
 local function value(t,key)
     if t and t.slot and t.slot>=s.slot-1 then
         if t.network[key]~=nil then return t.network[key] end
-        if t.portSlot and t.portSlot>=s.slot-1 and t.rates[key]~=nil then return t.rates[key] end
+        if t.rates and t.rates[key]~=nil and t.lastSeen[key]>=(s.slot-1)*5 then
+            return t.rates[key]
+        end
         if t.detailSlot and t.detailSlot>=s.slot-1 then return t.now[key] end
     end
 end
@@ -157,6 +181,7 @@ end
 return {
     observe=observe,
     remember=remember,
+    makeRoom=makeRoom,
     coverage=coverage,
     writer=writer,
     saveKey=saveKey,

@@ -11,6 +11,10 @@ from lupa.luajit21 import LuaRuntime
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 CASES = {
+    "migration": "persistence_setup",
+    "identity": "persistence_setup",
+    "partial_ports": "dashboard_setup",
+    "pin_fallback": "dashboard_setup",
     "chart_scale": "dashboard_setup",
     "chart_order": "dashboard_setup",
     "device_header": "dashboard_setup",

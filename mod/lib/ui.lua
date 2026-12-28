@@ -839,7 +839,8 @@ local function renderCards(t)
     timeAxis()
     -- A device may have had no readings when the dashboard was opened.
     local key=availableMetric(t,s.key)
-    s.key=key
+    local requestedPort=portName(s.key)
+    if not s.pin or not requestedPort or portName(key)==requestedPort then s.key=key end
     if ui.chartKey~=key then
         ui.chartKey,ui.chartOrder=key,{}
     end

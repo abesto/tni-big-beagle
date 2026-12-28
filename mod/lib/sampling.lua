@@ -121,6 +121,17 @@ local function copyAddress(t)
     return ok and result~=false
 end
 
+local function identify(t,o,c,name)
+    name=name or get(o,t.link and "link_descript" or "product_name")
+    if type(name)~="string" or name=="" then return end
+    -- Only reuse the last address for the same Godot instance and model.
+    if t.model~=name then t.model,t.identity=name,nil end
+    local ident=t.link and name or get(c,"hardware_address")
+    if type(ident)~="string" or ident=="" then return end
+    local key=(t.link and "L" or "D")..#ident..":"..ident..name
+    t.identity=history.saveKey(key) and key or nil
+end
+
 local function inventory()
     local scan=s.scan
     local list=devices(scan.links)
@@ -154,11 +165,7 @@ local function inventory()
                    link=scan.links,now={},n=0}
             end
             t.index=i
-            local ident=scan.links and name or get(c,"hardware_address")
-            if type(ident)=="string" and ident~="" and type(name)=="string" then
-                t.identity=(scan.links and "L" or "D")..#ident..":"..ident..name
-            else t.identity=nil end
-            if t.identity and (#t.identity>180 or t.identity:find("%c")) then t.identity=nil end
+            identify(t,o,c,name)
             t.kind=scan.links and "Links" or cls==2 and "Routers" or cls==7 and "Servers" or cls==1 and "Switches" or "Other"
             t.address=addr~="" and addr or ("#"..(i+1))
             t.short=addr~="" and (addr.."  "..tostring(name or "")) or (tostring(name or "Link").." #"..(i+1))
@@ -228,6 +235,7 @@ end
 local function network(t,slot,o,c)
     if not o then o,c=resolve(t) end
     if not o then return end
+    if not t.identity then identify(t,o,c) end
     local row={}
     local put=writer(t,slot,row,s.minute)
     local used=get(c,"nbw_used_last_tick")
@@ -240,15 +248,25 @@ local function network(t,slot,o,c)
     if t==s.target or t==s.pin or s.mode=="fleet" then s.dirty=true end
 end
 
+local function forgetPort(row,port)
+    row[port.name.." tx / min"]=nil
+    row[port.name.." rx / min"]=nil
+end
+
 local function samplePorts(t,c,slot,budget)
-    local row={}
+    local row=t.rates or {}
     local put=writer(t,slot,row,s.minute)
     local ports=get(c,"network_ports")
     local ids=keys(ports)
     local totalPorts=count(ids)
     local portCount=math.min(config.maxPorts,totalPorts)
     -- A busy device can take several passes to revisit a port.
-    for i=portCount+1,config.maxPorts do t.prev[i]=nil end
+    for i=portCount+1,config.maxPorts do
+        if t.prev[i] then
+            forgetPort(row,t.prev[i])
+            t.prev[i]=nil
+        end
+    end
     for j=0,portCount-1 do
         if s.reads>=budget-6 then
             t.portStart=((t.portStart or 0)+j)%portCount
@@ -262,10 +280,15 @@ local function samplePorts(t,c,slot,budget)
         local up=get(p,"is_up")
         local previous=t.prev[i+1]
         local current={name=tostring(k),stamp=since,minute=s.minute}
-        if previous and (previous.name~=current.name or previous.stamp~=since) then previous=nil end
+        if previous and (previous.name~=current.name or previous.stamp~=since) then
+            forgetPort(row,previous)
+            previous=nil
+        end
         t.prev[i+1]=current
         for _,dir in ipairs({"tx","rx"}) do
             local name=current.name.." "..dir.." / min"
+            local prior=row[name]
+            row[name]=nil
             local v=get(p,"total_"..dir.."_since_up")
             if num(v) and up~=false then
                 local old=previous and previous[dir]
@@ -276,7 +299,7 @@ local function samplePorts(t,c,slot,budget)
                     else
                         -- Keep the first counter in this minute as the next baseline.
                         v=old
-                        row[name]=t.rates and t.rates[name]
+                        row[name]=prior
                     end
                 end
                 current[dir]=v
