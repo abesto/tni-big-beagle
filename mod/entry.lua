@@ -31,7 +31,7 @@ local function attach()
         stopGC()
         log("world exiting; stopping worker")
         clearWorld()
-        settle()
+        settle(true)
     end
     local result=call(s.world,"connect","tree_exiting",Callable.create(exiting))
     s.hooked=result==0
@@ -45,7 +45,6 @@ local function tick()
         if s.minute then clearWorld() end
         return
     end
-    s.tick=s.tick+1
     if not s.hooked and (s.tick==1 or s.tick%120==0) then attach() end
     local now=minute()
     if not now then
@@ -67,8 +66,12 @@ local function tick()
         s.minute,s.slot=now,math.floor(now/5)
     end
     if not s.scan and (#s.targets==0 or s.waiting) and s.tick%120==0 then scan() end
-    local drawing=ui.ready and ui.open and s.tick%10==0 and s.dirty
-    local tinting=ui.ready and ui.open and ui.colorQ[ui.colorAt]~=nil
+    if ui.ready and ui.open and s.tick%10==0 then
+        ui.hidden=call(ui.panel,"is_visible_in_tree")==false
+    end
+    local visible=ui.ready and ui.open and not ui.hidden
+    local drawing=visible and s.tick%10==0 and s.dirty
+    local tinting=visible and ui.colorQ[ui.colorAt]~=nil
     if not s.paused then
         queue.worker((drawing or ui.job and not ui.ready) and 135 or (tinting and 30 or 0),sampling)
     end
@@ -94,7 +97,7 @@ local function tick()
             display.cleanup()
             ui.failed=true
         end
-    elseif ui.ready and ui.open and s.tick%10==0 then
+    elseif visible and s.tick%10==0 then
         if s.mode~="chart" then display.layout() end
         if s.mode~="chart" and s.query~=ui.search.text then
             s.query,s.page,s.refresh,s.dirty=ui.search.text,1,true,true
@@ -102,7 +105,7 @@ local function tick()
         if s.dirty then display.render() else display.diagnostics() end
     end
     if ui.ready and s.tick%3==0 then display.syncApp() end
-    if ui.ready and ui.open then
+    if visible then
         if ui.restoreScroll then
             ui.tableScroll.scroll_vertical=ui.restoreScroll
             ui.restoreScroll=nil
@@ -126,10 +129,13 @@ function on_game_state_ready()
     resetWorker()
     scan()
     log("ready; JIT "..tostring(jit and jit.status and jit.status()))
-    settle()
+    settle(true)
 end
 function on_game_tick(delta)
     if not s.active then return end
+    s.tick=s.tick+1
+    -- The exit hook still runs while paused. Check for a rebuilt desktop once per 60 ticks.
+    if s.paused and s.hooked and ui.ready and not ui.open and s.tick%60~=0 then return end
     stopGC()
     local ok,err=pcall(tick)
     s.deviceList,s.linkList,s.world=nil,nil,nil
@@ -138,7 +144,7 @@ function on_game_tick(delta)
         display.cleanup()
         clearWorld()
     end
-    settle()
+    settle(not ok or not s.active)
 end
 
 function on_save_import(data)
@@ -160,7 +166,7 @@ function on_save_import(data)
     else
         pendingImport=save
     end
-    settle()
+    settle(true)
 end
 
 function on_save_export(data)
@@ -168,5 +174,5 @@ function on_save_export(data)
     stopGC()
     local ok,err=pcall(persistence.export,data)
     if not ok then log("save write failed: "..tostring(err)) end
-    settle()
+    settle(true)
 end

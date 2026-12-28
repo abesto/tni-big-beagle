@@ -27,14 +27,20 @@ local function fmt(x) return num(x) and string.format("%.4g",x) or "--" end
 local function wrap(i,n) return n>0 and (i-1)%n+1 or 1 end
 local function id(o) return call(o,"get_instance_id") end
 
--- Run wrapper finalizers while the host callback still owns its objects.
+-- Keep finalization inside host callbacks. A full pass scans the entire history.
 local function stopGC()
     if collectgarbage then collectgarbage("stop") end
 end
-local function settle()
-    if collectgarbage then
-        collectgarbage("collect")
-        collectgarbage("stop")
+local function settle(full)
+    if not collectgarbage then return end
+    -- A removed device can invalidate a Godot wrapper before its finalizer runs.
+    local ok,err
+    if full then ok,err=pcall(collectgarbage,"collect")
+    else ok,err=pcall(collectgarbage,"step",8) end
+    collectgarbage("stop")
+    if not ok and not s.gcWarning then
+        s.gcWarning=true
+        log("Lua cleanup failed: "..tostring(err))
     end
 end
 -- Keep nodes out of engine-held closures. A rebuilt tile reuses one slot,
