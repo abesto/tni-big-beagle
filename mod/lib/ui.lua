@@ -26,9 +26,12 @@ local sampling=require("lib.sampling")
 local scan=sampling.scan
 local function choose(t)
     if not t or s.byID[t.key]~=t then return end
+    if not t.series[s.key] then s.key=t.series[BW] and BW or t.names[1] or BW end
+    if s.target~=t or ui.chartKey~=s.key then
+        ui.chartKey,ui.chartOrder=s.key,{}
+    end
     s.target=t
     s.mode="chart"
-    if not t.series[s.key] then s.key=t.series[BW] and BW or t.names[1] or BW end
     s.dirty=true
 end
 local stamp=sampling.stamp
@@ -533,10 +536,15 @@ local function defaultMetric(t)
     return BW
 end
 
-local function suggestions(t,key)
-    local list,seen={},{}
+local function chartOrder(t,key)
+    -- Rank ports when opening the dashboard. New metrics can fill empty
+    -- cards, but a traffic change must never move a chart the player is reading.
+    local list=ui.chartOrder
+    if #list==#ui.cards then return list end
+    local seen={}
+    for _,name in ipairs(list) do seen[name]=true end
     local function add(key)
-        if t.series[key] and not seen[key] then
+        if #list<#ui.cards and t.series[key] and not seen[key] then
             list[#list+1]=key
             seen[key]=true
         end
@@ -586,7 +594,7 @@ local function renderCards(t,key)
         ui.refTitle.text=(compare and (metricValue(ref,key).."   ") or "No series   ")..ref.short
         hint(ui.refTitle,ref.title)
     end
-    local list=suggestions(t,key)
+    local list=chartOrder(t,key)
     for i,card in ipairs(ui.cards) do
         local k=list[i]
         card.group.visible=k~=nil

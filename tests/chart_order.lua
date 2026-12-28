@@ -1,0 +1,36 @@
+local tx,rx,other="port1 tx / sample","port1 rx / sample","port2 tx / sample"
+dev.kind="Routers"
+dev.series,dev.names,dev.now={},{},{}
+local put=writer(dev,s.slot,dev.now)
+put(BW,20)
+put(tx,10)
+put(rx,5)
+choose(dev)
+render()
+assert(ui.cards[2].key==tx and ui.cards[3].key==rx)
+
+put(rx,90)
+put(tx,1)
+put(other,120)
+render()
+assert(ui.cards[2].key==tx and ui.cards[2].now.text=="Now 1")
+assert(ui.cards[3].key==rx and ui.cards[3].now.text=="Now 90")
+assert(ui.cards[4].key==other)
+ui.range.press()
+ui.metricsButton.press()
+ui.back.press()
+assert(ui.cards[2].key==tx and ui.cards[3].key==rx)
+
+put("port3 tx / sample",200)
+render()
+put("port4 tx / sample",300)
+render()
+assert(ui.cards[5].key=="port3 tx / sample")
+ui.toFleet.press()
+choose(dev)
+render()
+assert(ui.cards[2].key=="port4 tx / sample")
+s.key=rx
+choose(dev)
+render()
+assert(ui.cards[1].key==rx)
