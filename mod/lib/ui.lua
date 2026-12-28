@@ -312,7 +312,7 @@ local function switchFleet(programs)
     s.filter,s.sort,s.desc=state.filter,state.sort,state.desc
     browse("fleet")
 end
-local function barTime(i)
+local function sampleTime(i)
     if ui.timeSlot~=s.slot or ui.timeBin~=s.bin then
         ui.times,ui.timeSlot,ui.timeBin={},s.slot,s.bin
     end
@@ -333,32 +333,59 @@ local function plotData(plot,t,key)
     end
     return plot.data
 end
+-- Each sample owns the segment from its predecessor. At a gap, start
+-- with a dot instead of drawing through the unobserved interval.
+local function segment(plot,i,v,previous,scale)
+    local node=plot.segments[i]
+    local step=plot.width/W
+    local height=plot.heightPx-plot.stroke
+    local x=(i-.5)*step
+    local y=height*(1-v/scale)
+    local length,angle
+    if previous then
+        local dy=height*(previous-v)/scale
+        length=math.sqrt(step*step+dy*dy)+.7
+        angle=math.atan(dy/step)
+        x,y=x-step,y-dy
+    else
+        length,angle=plot.stroke+1,0
+        x=x-length/2
+    end
+    node.offset_left,node.offset_right=x,x+length
+    node.offset_top,node.offset_bottom=y,y+plot.stroke
+    node.rotation=angle
+end
 local function paint(plot,data,scale,key,direction)
-    local help=tip(key)
-    if direction then help=direction.." / sample. "..help end
     local first=1
-    if plot.painted==data and plot.scale==scale then
+    local resize=not plot.width
+    if resize then
+        plot.width=dim(plot.box,"x") or 150
+        plot.heightPx=dim(plot.box,"y") or 54
+    elseif plot.painted==data and plot.scale==scale then
         if plot.minute==s.minute then return end
         first=W
     end
-    plot.painted=data
-    for i=first,#plot.bars do
-        local bar=plot.bars[i]
+    local changed=plot.key~=key or plot.slot~=s.slot or plot.bin~=s.bin
+    local help=tip(key)
+    if direction then help=direction.." / sample. "..help end
+    local prevChanged=false
+    for i=first,W do
+        local node=plot.segments[i]
         local v=data.bins[i]
-        if plot.last[i]~=v or (v and (plot.key~=key or scale~=plot.scale or plot.slot~=s.slot or plot.bin~=s.bin
-            or (i==W and plot.minute~=s.minute))) then
-            if (plot.last[i]==nil)~=(v==nil) then bar.visible=v~=nil end
-            if v then
-                if plot.last[i]~=v or scale~=plot.scale then
-                    bar.anchor_top=1-math.min(1,math.max(0,v/scale))
-                    bar.offset_top=v==0 and -1 or 0
-                end
-                bar.tooltip_text=barTime(i).."   "..fmt(v).."\n"..help
+        local different=plot.last[i]~=v
+        if (plot.last[i]==nil)~=(v==nil) then node.visible=v~=nil end
+        if v then
+            if resize or different or prevChanged or scale~=plot.scale then
+                segment(plot,i,v,data.bins[i-1],scale)
             end
-            plot.last[i]=v
+            if different or changed or (i==W and plot.minute~=s.minute) then
+                node.tooltip_text=sampleTime(i).."   "..fmt(v).."\n"..help
+            end
         end
+        plot.last[i]=v
+        prevChanged=different
     end
-    plot.key,plot.minute=key,s.minute
+    plot.painted,plot.key,plot.minute=data,key,s.minute
     plot.scale,plot.slot,plot.bin=scale,s.slot,s.bin
 end
 local function visible(node,on)
@@ -698,10 +725,6 @@ local function plotStyle(plot,paired,limit,scale)
     if plot.paired~=paired then
         plot.paired=paired
         visible(plot.tx.box,paired)
-        for i,bar in ipairs(plot.bars) do
-            bar.anchor_right=(i-(paired and .58 or .12))/W
-            bar.offset_right=0
-        end
     end
     local height=limit and limit>0 and 1-limit/scale or nil
     if height~=plot.height then
@@ -740,7 +763,7 @@ local function portCard(card,t,port,ref)
         end
     end
     setText(card.title,port.." / sample")
-    hint(card.title,"RX received (left), TX sent (right).\n"..tip(rx))
+    hint(card.title,"RX received (teal), TX sent (amber).\n"..tip(rx))
     visible(card.limit,true)
     setText(card.limit,"0 - "..fmt(top))
     hint(card.limit,"Shared scale for received and sent traffic.")
@@ -803,7 +826,7 @@ local function renderCards(t,key)
             shadeText(card.now,tone(k,value(t,k)))
             if card.plot.painted~=data or card.plot.scale~=top then
                 local unit=k:find("%%") and "%" or ""
-                local summary=stamp((s.slot-W*s.bin+1)*5).." - now   |   "..(s.bin*5).."m per bar"
+                local summary=stamp((s.slot-W*s.bin+1)*5).." - now   |   "..(s.bin*5).."m per point"
                 summary=summary.."\n"..data.n.."/"..(W*s.bin).." slots observed   Avg "..fmt(data.avg)..(data.avg and unit or "")
                 if k==BW or k:find("output %%") then summary=summary.."   Full "..data.full.."/"..data.n end
                 hint(card.stats,summary.."\n"..statsTip)
@@ -901,7 +924,7 @@ local function render(measured)
     setText(ui.pin,ref==t and "Unpin" or ref and "Clear pin" or "Pin")
     shadeText(ui.pin,ref and "amber" or "ink")
     setText(ui.range,(s.bin*4).."h")
-    hint(ui.range,"Cycle all charts through 4h, 8h and 24h.\n"..(5*s.bin).."m per bar. Gaps mean no data.")
+    hint(ui.range,"Cycle all charts through 4h, 8h and 24h.\n"..(5*s.bin).."m per point. Gaps mean no data.")
     renderCards(t,s.key)
 end
 local function show(open)
@@ -1442,26 +1465,24 @@ local function mount(screen)
         fill(layer)
         layer.mouse_filter=2
         layer.visible=false
-        local p={box=box,bars={},last={},paired=false,tx={box=layer,bars={},last={}}}
+        local p={box=box,segments={},last={},stroke=1.6,paired=false,
+            tx={box=layer,segments={},last={},stroke=2.6}}
+        local function stroke(trace,red,green,blue)
+            local node=make("ColorRect",trace.box)
+            tint(node,red,green,blue)
+            node.visible=false
+            node.pivot_offset=size(0,trace.stroke/2)
+            return node
+        end
         for i=1,W do
-            local bar=make("ColorRect",box)
-            tint(bar,r,g,b)
-            bar.visible=false
-            bar.anchor_left=(i-1)/W
-            bar.anchor_right=(i-.12)/W
-            bar.anchor_bottom=1
-            bar.offset_bottom=0
-            p.bars[i]=bar
-            local tx=make("ColorRect",layer)
-            tint(tx,1,.68,.28)
-            tx.visible=false
-            tx.anchor_left=(i-.54)/W
-            tx.anchor_right=(i-.12)/W
-            tx.anchor_bottom=1
-            tx.offset_bottom=0
-            p.tx.bars[i]=tx
+            p.segments[i]=stroke(p,r,g,b)
+            p.tx.segments[i]=stroke(p.tx,1,.68,.28)
             if i%5==0 then coroutine.yield() end
         end
+        box.connect("resized",bind(function()
+            p.width,p.tx.width=nil,nil
+            s.dirty=true
+        end))
         local marker=make("ColorRect",box)
         tint(marker,.94,.40,.38)
         marker.mouse_filter=2

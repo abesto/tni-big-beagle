@@ -1,7 +1,7 @@
 ui.rows[1].hit.press()
 state.game_time_str="12:04"
 advance(20)
-assert(ui.cards[1].plot.bars[48].tooltip_text:find("12:04"))
+assert(ui.cards[1].plot.segments[48].tooltip_text:find("12:04"))
 ui.metricsButton.press()
 ui.search.text="cpu_load"
 advance(20)
