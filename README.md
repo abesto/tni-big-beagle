@@ -43,7 +43,7 @@ Open a device to see its floor and warranty days left. Hardware faults appear al
 
 Use the **Auto** button beside **Pin** to cycle through **Auto**, **Bars**, **Lines** and **Steps**. The choice applies to all charts in this save. Auto draws bars for a single series and steps for multiple series. Steps hold each interval’s peak until the next boundary.
 
-Each port has one chart with received traffic in teal and sent traffic in amber. Both directions share a scale. These are changes in the port counters between samples. A gap means there was no reading.
+Each port has one chart with received traffic in teal and sent traffic in amber. Both directions share a scale. The chart divides each counter increase by the number of in-game minutes between readings. For example, 120 received over 10 minutes appears as 12/min. A long interval smooths short bursts. Earlier gaps stay empty. A counter reset starts a new baseline. Older saves keep raw **/ sample** readings under **Metrics** until they expire.
 
 Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
 
@@ -59,8 +59,11 @@ Charts cover 4, 8 or 24 in-game hours. Each point shows the peak over 5, 10 or 3
 
 ![Status panel showing a budget of 1,000 reads per second](docs/screenshots/budget.png)
 
-- **Scan** refreshes the inventory. **Status** shows the queue, polling interval and estimated reads. Click **Budget** in **Status** to cycle through 500, 1,000, 1,500 (default), 2,500 or 4,000 estimated reads per real second. Your save remembers this setting. Each batch delays the next by its cost. Faster game speeds leave fewer readings per in-game hour. In **By slot** mode it prioritizes network use and program readings. Background servers get a full hardware and port check every four slots (20 in-game minutes). Open or pinned devices get full checks on each detail pass. Brief peaks can be missed. To check the impact on game speed, use **Status → Pause sampling**, then **Resume sampling**. This leaves a gap in history.
-- **old** indicates a stale reading. **--** means a value is unavailable.
+**Scan** refreshes the inventory. **Status** shows the queue and estimated reads. **Pause sampling** stops collection until you resume it. The fleet marks stale readings with **old** and unavailable values with **--**.
+
+**Budget** cycles through 500, 1,000, 1,500 (default), 2,500 or 4,000 estimated reads per real second. Each save remembers its budget. Faster game speeds leave fewer readings per in-game hour.
+
+In **By slot** mode, network use and server programs take priority. Big Beagle rotates through background ports as the budget allows. Opening or pinning a device gives it more frequent checks. Large fleets can have gaps, especially at high speeds.
 
 ### What survives a reload?
 
