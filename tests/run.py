@@ -15,6 +15,7 @@ CASES = {
     "chart_order": "dashboard_setup",
     "device_header": "dashboard_setup",
     "dashboard": "dashboard_setup",
+    "port_rates": "dashboard_setup",
     "sampling": "dashboard_setup",
     "idle": "dashboard_setup",
     "budget": "dashboard_setup",

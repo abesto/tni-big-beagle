@@ -136,6 +136,7 @@ end
 local function value(t,key)
     if t and t.slot and t.slot>=s.slot-1 then
         if t.network[key]~=nil then return t.network[key] end
+        if t.portSlot and t.portSlot>=s.slot-1 and t.rates[key]~=nil then return t.rates[key] end
         if t.detailSlot and t.detailSlot>=s.slot-1 then return t.now[key] end
     end
 end

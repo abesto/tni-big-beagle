@@ -240,14 +240,9 @@ local function network(t,slot,o,c)
     if t==s.target or t==s.pin or s.mode=="fleet" then s.dirty=true end
 end
 
-local function peripherals(t,c,put)
-    local stack=get(c,"use_stack")
-    local tags=keys(stack)
-    local tagCount=count(tags)
-    for i=0,math.min(config.maxTags,tagCount)-1 do
-        local tag=at(tags,i)
-        put("USE "..tostring(tag),at(stack,tag))
-    end
+local function samplePorts(t,c,slot,budget)
+    local row={}
+    local put=writer(t,slot,row,s.minute)
     local ports=get(c,"network_ports")
     local ids=keys(ports)
     local totalPorts=count(ids)
@@ -255,9 +250,9 @@ local function peripherals(t,c,put)
     -- A busy device can take several passes to revisit a port.
     for i=portCount+1,config.maxPorts do t.prev[i]=nil end
     for j=0,portCount-1 do
-        if s.reads>=SOFT-10 then
+        if s.reads>=budget-6 then
             t.portStart=((t.portStart or 0)+j)%portCount
-            t.capped=true
+            if budget==SOFT then t.capped=true end
             break
         end
         local i=((t.portStart or 0)+j)%portCount
@@ -266,19 +261,41 @@ local function peripherals(t,c,put)
         local since=get(p,"up_timestamp")
         local up=get(p,"is_up")
         local previous=t.prev[i+1]
-        local current={name=tostring(k),stamp=since}
+        local current={name=tostring(k),stamp=since,minute=s.minute}
+        if previous and (previous.name~=current.name or previous.stamp~=since) then previous=nil end
         t.prev[i+1]=current
         for _,dir in ipairs({"tx","rx"}) do
-            local name=tostring(k).." "..dir.." / sample"
+            local name=current.name.." "..dir.." / min"
             local v=get(p,"total_"..dir.."_since_up")
             if num(v) and up~=false then
-                local old=previous and previous.name==current.name and previous[dir]
-                if old and since==previous.stamp and v>=old then put(name,v-old) end
+                local old=previous and previous[dir]
+                if old and v>=old then
+                    local elapsed=s.minute-previous.minute
+                    if elapsed>0 then
+                        put(name,(v-old)/elapsed)
+                    else
+                        -- Keep the first counter in this minute as the next baseline.
+                        v=old
+                        row[name]=t.rates and t.rates[name]
+                    end
+                end
                 current[dir]=v
             end
         end
     end
-    t.capped=t.capped or totalPorts>config.maxPorts or tagCount>config.maxTags
+    t.rates,t.portSlot=row,slot
+    t.capped=t.capped or totalPorts>config.maxPorts
+end
+
+local function reserves(t,c,put)
+    local stack=get(c,"use_stack")
+    local tags=keys(stack)
+    local tagCount=count(tags)
+    for i=0,math.min(config.maxTags,tagCount)-1 do
+        local tag=at(tags,i)
+        put("USE "..tostring(tag),at(stack,tag))
+    end
+    t.capped=t.capped or tagCount>config.maxTags
 end
 
 local function sample(t,slot)
@@ -367,7 +384,8 @@ local function sample(t,slot)
     t.programs=programs
     t.capped=t.capped or programCount>config.maxPrograms
     if not programsOnly then
-        peripherals(t,c,put)
+        reserves(t,c,put)
+        samplePorts(t,c,slot,SOFT)
         t.fullSlot=slot
     end
     t.now,t.detailSlot=row,slot
@@ -397,6 +415,21 @@ local function sweep()
                 if foreground or t.kind=="Servers" then enqueue("detail:"..t.key,"detail",t) end
             end
             t.left=num(left) and left or nil
+        end
+    end
+    -- Update ports on idle passes. Under sustained load allow a small
+    -- rotating batch even if the fleet takes longer than one slot.
+    local idle=s.reads<20
+    if s.fast and #s.jobs==0 and s.reads<SOFT-24 and (idle or s.workTick>=s.nextPorts) then
+        s.nextPorts=s.workTick+4
+        for _=1,math.min(n,config.sweepBatch) do
+            s.portCursor=s.portCursor%n+1
+            local t=s.targets[s.portCursor]
+            if not t.link and t.portSlot~=s.slot and t.slot and not s.deviceJobs[t.key] then
+                local _,c=resolve(t)
+                if c then samplePorts(t,c,s.slot,idle and 60 or s.reads+17) end
+                if not idle or s.reads>=40 then break end
+            end
         end
     end
     -- Admit background details in rotation. Enqueuing the entire fleet every

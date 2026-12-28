@@ -10,6 +10,7 @@ local function resetWorker()
     s.restore,s.rescan=nil,nil
     s.stride,s.cool,s.pressure,s.nextSweep,s.nextDetail=1,0,0,0,0
     s.deepCost,s.cursor,s.backgroundAt=0,0,0
+    s.portCursor,s.nextPorts=0,0
     s.sweepSlot,s.fast=nil,false
     s.workTick,s.dueMs=0,nil
     s.serial=0

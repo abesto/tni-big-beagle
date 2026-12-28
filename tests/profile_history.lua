@@ -29,7 +29,7 @@ for _,chance in ipairs({1,0.4}) do
           if i<=11 or math.random()<0.15 then
             put("Device cpu_load",i%7)
             put("Memory used",128)
-            for j=1,6 do put("port"..j.." rx / sample",math.random(0,250)) end
+            for j=1,6 do put("port"..j.." rx / min",math.random(0,250)) end
           end
         end
       end

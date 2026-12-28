@@ -103,9 +103,10 @@ assert(dev.now["USE dns"]==3)
 port.total_tx_since_up=22
 advance(120)
 assert(dev.n==1)
+state.game_time_str="12:01"
 timer.time_left=1.9
 advance(2)
-assert(dev.now["port1 tx / sample"]==12)
+assert(dev.rates["port1 tx / min"]==12)
 assert(dev.now["dns [1] process_load"]==13 and dev.now["Device current_load"]==2)
 ui.toFleet.press()
 ui.programTab.press()
@@ -126,11 +127,11 @@ ui.rows[1].hit.press()
 port.total_tx_since_up=1
 state.game_time_str="12:05"
 advance(3)
-assert(not dev.now["port1 tx / sample"])
+assert(not dev.rates["port1 tx / min"])
 port.up_timestamp=9
 timer.time_left=2
 advance(2)
-assert(not dev.now["port1 rx / sample"])
+assert(not dev.rates["port1 rx / min"])
 ui.metricsButton.press()
 ui.search.text="process_load"
 advance(12)
@@ -271,9 +272,10 @@ local revisited=false
 for i=1,20 do
     port.total_rx_since_up=port.total_rx_since_up+1
     s.reads=65
+    s.minute=s.minute+1
     sample(bg,s.slot)
-    for key,v in pairs(bg.now) do
-        if key:find(" rx / sample") and v>1 then revisited=true end
+    for key,v in pairs(bg.rates) do
+        if key:find(" rx / min") and v==1 then revisited=true end
     end
 end
 assert(revisited,"No port deltas on partial passes")

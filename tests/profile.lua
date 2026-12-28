@@ -29,7 +29,7 @@ local function simulate()
         state.time_mult=speed
         tickMs=1000/60
         local ticks=80/speed
-        local network,servers=0,0
+        local network,servers,ports=0,0,0
         local slots=math.ceil(600/ticks)
         local function runSlot()
             minutes=minutes+5
@@ -47,6 +47,7 @@ local function simulate()
         for i=1,slots do
             runSlot()
             for _,t in ipairs(s.targets) do
+                if t.kind=="Routers" and t.portSlot==s.slot and t.rates["port1 rx / min"] then ports=ports+1 end
                 if t.slot==s.slot then network=network+1 end
                 if t.kind=="Servers" and t.detailSlot==s.slot and t.now["dns [1] output %"] then
                     servers=servers+1
@@ -54,7 +55,7 @@ local function simulate()
             end
         end
         printResult(name.." "..speed.."x",timer_ms()-start,gcTime,reads,slots*ticks,
-            network/(107*slots),servers/(12*slots))
+            network/(107*slots),servers/(12*slots),ports/(94*slots))
     end
     for _,speed in ipairs({1,2,4}) do measure("closed",speed) end
     ui.launch.press()
@@ -81,7 +82,7 @@ local function simulate()
         local put=writer(host,s.slot-age,{})
         put(BW,age%100)
         put("Wasted / tick",age%7)
-        for port=1,3 do put("port"..port.." tx / sample",age%port) end
+        for port=1,3 do put("port"..port.." tx / min",age%port) end
     end
     render()
     redraw("device 24h")

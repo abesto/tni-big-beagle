@@ -25,14 +25,14 @@ local value=history.value
 local sampling=require("lib.sampling")
 local scan=sampling.scan
 local function portName(key)
-    return key:match("^(.-) [rt]x / sample$")
+    return key:match("^(.-) [rt]x / min$")
 end
 local function availableMetric(t,key)
     if t.series[key] then return key end
     -- A port card includes both directions even if only one has been read.
     local port=portName(key)
     if port then
-        local other=port..(key:match(" rx / sample$") and " tx / sample" or " rx / sample")
+        local other=port..(key:match(" rx / min$") and " tx / min" or " rx / min")
         if t.series[other] then return other end
     end
     return t.series[BW] and BW or t.names[1] or BW
@@ -93,7 +93,7 @@ local function context(t,key)
         return "Memory used   "..ratio(t,"Memory used","Memory capacity")
     elseif key:find("produced_last_tick") then return "Output last tick   |   "..fmt(value(t,"Running programs")).." running programs"
     elseif key:find("^USE ") then return "Available units in the device reserve"
-    elseif key:find("/ sample") then return "Counter change since last port read (variable interval)"
+    elseif key:find("/ min") then return "Average per in-game minute since the last port read"
     elseif key:find("current_load") then return "Raw controller reading   |   Meaning unconfirmed"
     elseif key:find("power_load") then return "Device power load (W)"
     elseif key:find("Memory ") then return ratio(t,"Memory used","Memory capacity").." memory units"
@@ -172,8 +172,9 @@ local function tip(key)
     if key:find("output %%") then return columns[3].programTip end
     if key:find("^USE ") then return "Units currently held in this device's reserve.\nThis is a stock, not a production rate." end
     if key:find("produced_last_tick") then return "Units this program produced last tick.\nConsumed or served requests may differ." end
-    if key:find("/ sample") then
-        return (key:find(" tx ") and "Transmitted" or "Received").." counter increase since the last port read.\nSampling intervals vary. A reset leaves a gap."
+    if key:find("/ sample") then return "Legacy counter change over a variable sampling interval." end
+    if key:find("/ min") then
+        return (key:find(" tx ") and "Transmitted" or "Received").." per in-game minute since the last port read.\nA counter reset leaves a gap."
     end
     if key:find(" process_load$") then return "Raw game counter for program load. Units are game-defined." end
     if key:find("cpu_load") then return "CPU units assigned to the program or host.\nThis does not measure traffic or request rate." end
@@ -419,7 +420,7 @@ local function paint(plot,data,scale,key,index,count,direction)
     plot.pendingJoins=false
     local changed=plot.key~=key or plot.slot~=s.slot or plot.bin~=s.bin or restyle
     local help=tip(key)
-    if direction then help=direction.." / sample. "..help end
+    if direction then help=direction..". "..help end
     local prevChanged=false
     for i=first,W do
         local node=plot.segments[i]
@@ -735,7 +736,7 @@ local function chartOrder(t,key)
     add("Link day high")
     local ports={}
     for _,key in ipairs(t.names) do
-        if key:find("/ sample") then ports[#ports+1]=key end
+        if portName(key) then ports[#ports+1]=key end
     end
     table.sort(ports,function(a,b)
         local x,y=value(t,a) or -1,value(t,b) or -1
@@ -796,7 +797,7 @@ local function portStats(direction,t,key,data)
     return direction.." "..metricValue(t,key).."  "..peak..fmt(data.peak).."  P95 "..fmt(data.p95)
 end
 local function portCard(card,t,port,ref)
-    local rx,tx=port.." rx / sample",port.." tx / sample"
+    local rx,tx=port.." rx / min",port.." tx / min"
     local plot=card.plot
     local a,b=plotData(plot,t,rx),plotData(plot.tx,t,tx)
     local top=math.max(a.peak or 0,b.peak or 0)
@@ -818,7 +819,7 @@ local function portCard(card,t,port,ref)
             paint(ui.refPlot.tx,otherTx,top,tx,4,4,"Pinned TX")
         end
     end
-    setText(card.title,port.." / sample")
+    setText(card.title,port.." / min")
     hint(card.title,"RX received (teal), TX sent (amber).\n"..tip(rx))
     visible(card.limit,true)
     setText(card.limit,"0 - "..fmt(top))

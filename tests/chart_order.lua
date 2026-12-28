@@ -1,4 +1,4 @@
-local tx,rx,other="port1 tx / sample","port1 rx / sample","port2 tx / sample"
+local tx,rx,other="port1 tx / min","port1 rx / min","port2 tx / min"
 dev.kind="Routers"
 dev.series,dev.names,dev.now={},{},{}
 local put=writer(dev,s.slot,dev.now)
@@ -34,15 +34,15 @@ ui.metricsButton.press()
 ui.back.press()
 assert(ui.cards[2].key==tx and ui.cards[2].plot.paired)
 
-put("port3 tx / sample",200)
+put("port3 tx / min",200)
 render()
-put("port4 tx / sample",300)
+put("port4 tx / min",300)
 render()
-assert(ui.cards[5].key=="port4 tx / sample")
+assert(ui.cards[5].key=="port4 tx / min")
 ui.toFleet.press()
 choose(dev)
 render()
-assert(ui.cards[2].key=="port4 tx / sample")
+assert(ui.cards[2].key=="port4 tx / min")
 s.key=rx
 choose(dev)
 render()
