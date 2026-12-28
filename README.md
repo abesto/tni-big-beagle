@@ -6,11 +6,24 @@ A network and program monitor for **Tower Networking Inc.** Open Big Beagle on t
 
 **[Download the latest release](https://github.com/abesto/tni-big-beagle/releases/latest)** · [Report an issue](https://github.com/abesto/tni-big-beagle/issues)
 
-| Fleet by saturation | Routers by network use |
+| Network · 107 devices and links | Server · four hours on @a0xdns |
 | --- | --- |
-| ![107 targets sorted by Full over one day](docs/screenshots/fleet.png) | ![19 routers sorted by current bandwidth use](docs/screenshots/routers.png) |
-| **Programs by host** | **Server history** |
-| ![Program output and utilization grouped by server](docs/screenshots/programs.png) | ![Four hours of program utilization and bandwidth on @a1ydns](docs/screenshots/device.png) |
+| ![Fleet showing current traffic, peak usage and how often each target hit capacity](docs/screenshots/fleet.png) | ![Server traversals above utilization charts for dns-server, padu_v1 and dns-lite](docs/screenshots/device.png) |
+
+<details>
+<summary>More screenshots · programs, routers, switches, firewalls and links</summary>
+
+| Programs by host | Router |
+| --- | --- |
+| ![29 programs on 11 hosts ranked by how often they hit their output limit](docs/screenshots/programs.png) | ![Disco Micro 2G showing received and sent traffic on three ports](docs/screenshots/routers.png) |
+| **Switch** | **Firewall** |
+| ![Blade5 switch showing traversal peaks at its limit of 25 and traffic on ports 0–2](docs/screenshots/switch.png) | ![FireWatch ES4A with traversal history and packet inspection reserves](docs/screenshots/firewall.png) |
+
+**Link from F013 to F012**
+
+![Cat5e copper link with a daily cost of 97 and a peak of 46 traversals against a nominal 45](docs/screenshots/link.png)
+
+</details>
 
 ## Install
 
@@ -25,7 +38,9 @@ Big Beagle keeps monitoring when you close the app. It works on disconnected dev
 
 ## Find a bottleneck
 
-Start in **Network**, select **Links**, and sort by **Full**. A link at 30% right now may have hit capacity repeatedly over the last hour. Change **Range** to compare 1 hour, 3 hours, 12 hours, 1 day or 1 week of game time. The order stays stable as readings change. Click **Refresh** to sort again.
+**Network** has filters for routers, switches, firewalls, links and servers. Choose **All** to include every device and link.
+
+To find a busy link, select **Links** and sort by **Full**. A link at 30% right now may have hit capacity repeatedly over the last hour. Change **Range** to compare 1 hour, 3 hours, 12 hours, 1 day or 1 week of game time. The order stays stable as readings change. Click **Refresh** to sort again.
 
 | Column | What it measures |
 | --- | --- |
@@ -37,15 +52,23 @@ Start in **Network**, select **Links**, and sort by **Full**. A link at 30% righ
 
 For example, **Full 3/12** means three of twelve observed slots hit capacity. A single spike is enough to mark a slot. Full gets warmer as the share increases, from teal to red for network traffic and blue to pink for program output. Hover over a count for the percentage. An asterisk indicates partial coverage. Hover over the peak to check how much data was available.
 
+## Read a device dashboard
+
 Open a device to see its floor and warranty days left. Hardware faults appear alongside these values. Hover over the summary for hardware status, registration day and hardware address. **Copy** adds the device to the in-game clipboard, where you can choose its network or hardware address. Links show their medium, grade when available, and daily cost.
 
-**Traversals / tick** shows traffic against installed capacity. **Nominal** is the current rated maximum where known. Each chart scales to the higher of that value and the observed peak. A red line marks the nominal value. Pinned comparisons use the larger scale across both devices.
+The first chart shows **Traversals / tick** against installed capacity. Hover over its title for the percentage, or choose **Bandwidth %** in **Metrics** to chart it instead. **Nominal** is the current rated maximum where known. Each chart scales to the higher of that value and the observed peak. A red line marks the nominal value. Pinned comparisons use the larger scale across both devices.
 
 Use the **Auto** button beside **Pin** to cycle through **Auto**, **Bars**, **Lines** and **Steps**. The choice applies to all charts in this save. Auto draws bars for a single series and steps for multiple series. Steps hold each interval’s peak until the next boundary.
 
 Each port has one chart with received traffic in teal and sent traffic in amber. Both directions share a scale. The chart divides each counter increase by the number of in-game minutes between readings. For example, 120 received over 10 minutes appears as 12/min. A long interval smooths short bursts. Earlier gaps stay empty. A counter reset starts a new baseline. Raw **/ sample** readings from older saves remain under **Metrics** until they expire or the device reaches its 96-metric limit and needs room for new readings.
 
-Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Device and link dashboards show traversal count against capacity first. On servers, programs follow in descending order of total CPU, GPU, stack and install size. Each program shows load if available, then fixed-rate utilization or raw output as a fallback. Click a program row to put that program first. **Metrics** also offers bandwidth as a percentage.
+## Find a busy program
+
+Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab.
+
+Click a server name to see its largest programs first, ranked by the sum of CPU, GPU, stack size and install size. Click a program row to put that program first. Its chart shows load when available, otherwise output utilization for programs with a fixed rate or raw output for the rest.
+
+In the [Programs screenshot](docs/screenshots/programs.png), both DNS programs on `@a0ydns` peaked at 100%. **Full** tells you that `dns-lite` hit its limit in 76 of 233 observed slots, while `dns-server` did so in just 7.
 
 Choose **Programs → Hide...** and click a program name to hide it on every host. Click **Done** to return. Hidden programs no longer affect host rankings or the flat list. Sampling and device charts stay unchanged. To bring a program back, open **Hidden** and click its name again. Each save remembers its own choices.
 
