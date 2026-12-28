@@ -11,6 +11,7 @@ from lupa.luajit21 import LuaRuntime
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 CASES = {
+    "chart_scale": "dashboard_setup",
     "chart_order": "dashboard_setup",
     "device_header": "dashboard_setup",
     "dashboard": "dashboard_setup",

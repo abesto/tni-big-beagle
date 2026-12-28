@@ -1,0 +1,42 @@
+local function open(key)
+    s.key=key
+    choose(dev)
+    render()
+    assert(ui.cards[1].key==key)
+    return ui.cards[1]
+end
+local tr="Traversals / tick"
+local card=open(tr)
+assert(card.limit.text=="Nominal 40" and card.plot.scale==40)
+local put=writer(dev,s.slot,dev.network)
+put(tr,48)
+render()
+assert(card.limit.text=="Nominal 40" and card.plot.scale==48)
+assert(card.plot.bars[48].anchor_top==0)
+s.pin=s.byID.L10
+render()
+assert(card.plot.scale==80 and ui.refPlot.scale==80 and ui.refTitle.text:find("Nominal 80"))
+s.pin=nil
+put(BW,120)
+open(BW)
+assert(card.limit.text=="Nominal 100%" and card.plot.scale==120)
+put("custom",0.25)
+open("custom")
+assert(not card.limit.visible and card.plot.scale==0.25)
+local program=dev.programs[1]
+program.rate=20
+put(program.outKey,15)
+open(program.outKey)
+assert(card.limit.visible and card.limit.text=="Nominal 20" and card.plot.scale==20)
+program.rate=nil
+render()
+assert(not card.limit.visible and card.plot.scale==15)
+for i=1,7 do
+    local name="program "..i.." process_load"
+    put(name,7)
+    dev.programs[i]={hasLoad=true,loadKey=name}
+end
+open(dev.programs[1].loadKey)
+assert(not card.limit.visible and card.plot.scale==7)
+assert(ui.cards[4].key==BW and ui.cards[5].key==tr)
+exitHook()

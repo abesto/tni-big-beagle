@@ -621,15 +621,22 @@ local function chartOrder(t,key)
         end
     end
     add(key)
+    local function addProgram(name)
+        local reserved=0
+        if t.series[BW] and not seen[BW] then reserved=reserved+1 end
+        if t.series[TR] and not seen[TR] then reserved=reserved+1 end
+        if #list<#ui.cards-reserved then add(name) end
+    end
     if t.kind=="Servers" then
         for _,p in ipairs(t.programs or {}) do
-            if p.hasLoad then add(p.loadKey) end
+            if p.hasLoad then addProgram(p.loadKey) end
         end
         for _,p in ipairs(t.programs or {}) do
-            if not p.hasLoad and p.rate then add(p.utilKey) end
+            if not p.hasLoad and p.rate then addProgram(p.utilKey) end
         end
     end
     add(BW)
+    add(TR)
     add("Wasted / tick")
     for _,key in ipairs(t.names) do if key:find("produced_last_tick") then add(key) end end
     for _,key in ipairs(t.names) do if key:find("^USE ") then add(key) end end
@@ -645,24 +652,35 @@ local function chartOrder(t,key)
         return x>y
     end)
     for _,key in ipairs(ports) do add(key) end
-    add(TR)
     return list
 end
-local function capacity(t,key)
-    if key==TR or key=="Link day high" or key=="Link average / tick" then return value(t,CAP) or 0 end
-    if key=="Device cpu_load" then return value(t,"Device total_cpu_capacity") or 0 end
-    if key=="Memory used" then return value(t,"Memory capacity") or 0 end
-    return key:find("%%") and 100 or 1
+local function nominal(t,key)
+    if key==BW or key==CPU or key==MEM or key:find(" output %%$") then return 100 end
+    if key=="Link average ratio" or key=="Link peak ratio" then return 1 end
+    if key==TR or key=="Wasted / tick" or key=="Link day high" or key=="Link average / tick" then
+        return value(t,CAP) or t.maxTraversal
+    end
+    if key=="Device cpu_load" then return value(t,"Device total_cpu_capacity") end
+    if key=="Memory used" then return value(t,"Memory capacity") end
+    if key:find(" produced_last_tick$") then
+        for _,p in ipairs(t.programs or {}) do
+            if key==p.outKey then return p.rate end
+        end
+    end
+end
+local function limitText(key,limit)
+    return limit and ("Nominal "..fmt(limit)..(key:find("%%") and "%" or "")) or ""
 end
 local function renderCards(t,key)
     local ref=s.pin
     local pinned=ref and ref~=t
     local compare=pinned and ref.series[key]~=nil
     local reference=compare and plotData(ui.refPlot,ref,key)
+    local refLimit=compare and nominal(ref,key)
     visible(ui.refTitle,pinned or false)
     visible(ui.refPlot.box,compare or false)
     if pinned then
-        setText(ui.refTitle,(compare and (metricValue(ref,key).."   ") or "No series   ")..ref.short)
+        setText(ui.refTitle,(compare and (metricValue(ref,key).."   "..limitText(key,refLimit).."   ") or "No series   ")..ref.short)
         hint(ui.refTitle,ref.title)
     end
     local list=chartOrder(t,key)
@@ -672,9 +690,17 @@ local function renderCards(t,key)
         card.key=k
         if k then
             local data=plotData(card.plot,t,k)
-            local top=math.max(1,capacity(t,k),data.peak or 0)
+            local limit=nominal(t,k)
+            local top=math.max(limit or 0,data.peak or 0)
+            if compare and k==key then top=math.max(top,refLimit or 0,reference.peak or 0) end
+            if top<=0 then top=1 end
+            visible(card.limit,limit~=nil)
+            if limit then
+                setText(card.limit,limitText(k,limit))
+                hint(card.limit,k=="Wasted / tick" and "Installed traversal capacity, for comparison."
+                    or "Current nominal maximum. The chart expands to fit higher peaks.")
+            end
             if k==key and compare then
-                top=math.max(top,capacity(ref,key),reference.peak or 0)
                 paint(ui.refPlot,reference,top,key)
             end
             setText(card.title,k:gsub(" produced_last_tick"," output / tick"):gsub(" process_load$"," load"):gsub(" output %%$"," utilization %%"))
@@ -742,11 +768,6 @@ local function deviceHeader(t)
         elseif t.condition then parts[#parts+1]="Fault: "..t.condition end
         if num(t.registered) and t.registered>=0 then notes[#notes+1]="Registered on day "..t.registered end
         if t.hardware and t.hardware~="" then notes[#notes+1]="Hardware address "..t.hardware end
-    end
-    local cap=t.maxTraversal or (t.network and t.network[CAP])
-    if num(cap) then
-        parts[#parts+1]="Max "..fmt(cap).." traversals/tick"
-        notes[#notes+1]="Max is installed capacity. Brief peaks can exceed it."
     end
     local summary=table.concat(parts," | ")
     visible(ui.deviceInfo,summary~="")
@@ -1342,7 +1363,11 @@ local function mount(screen)
         end
         local body=make("VBoxContainer",pad)
         local card={group=group}
-        card.title=label(body)
+        local heading=line(body)
+        card.title=label(heading)
+        card.limit=make("Label",heading)
+        dataFont(card.limit)
+        shadeText(card.limit,"quiet")
         dataFont(card.title,1)
         local values=line(body)
         card.now=make("Label",values)

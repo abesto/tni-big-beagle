@@ -93,7 +93,8 @@ ui.back.press()
 assert(s.mode=="chart" and s.target==dev)
 assert(ui.cards[1].plot.bars[48].anchor_top==0.8)
 assert(ui.cards[1].title.tooltip_text:find("8 / 40") and ui.cards[1].title.tooltip_text:find("25 of 28"))
-assert(ui.cards[2].key=="USE dns" and ui.cards[2].now.text=="Now 3")
+assert(ui.cards[2].key=="Traversals / tick" and ui.cards[2].limit.text=="Nominal 40")
+assert(ui.cards[3].key=="USE dns" and ui.cards[3].now.text=="Now 3")
 assert(#ui.cards==5 and not ui.mainPlot and not ui.moreRows)
 for _,card in ipairs(ui.cards) do assert(not card.title.press and not card.focus) end
 assert(ui.cards[1].stats.tooltip_text:find("Full") and s.key==BW)
@@ -325,7 +326,7 @@ assert(not forbidden and ui.launch.parent==grid and not ui.open,table.concat(log
 assert(ui.heading.usedFont==font and ui.rows[1].name.usedFont==themeMono)
 assert(ui.rows[1].reading.usedFont==themeMono and ui.cards[1].now.usedFont==themeMono)
 assert(ui.device.usedFont==themeMono and ui.device.fontSize>ui.cards[1].stats.fontSize)
-assert(ui.cards[1].title.usedFont==themeMono and ui.cards[1].title.parent.parent.margin_left==6)
+assert(ui.cards[1].title.usedFont==themeMono and ui.cards[1].title.parent.parent.parent.margin_left==6)
 for _,control in ipairs({ui.toFleet,ui.metricsButton,ui.pin,ui.range,ui.search,ui.sorters[4],
         ui.horizon,ui.filterButtons[1].button,ui.lines,ui.quit}) do
     assert(control.usedFont==font and control.fontSize==16)

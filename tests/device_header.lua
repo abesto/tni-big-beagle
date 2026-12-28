@@ -12,7 +12,7 @@ end
 choose(dev)
 render()
 assert(ui.deviceInfo.visible and not ui.deviceInfo.clip_text and ui.deviceInfo.custom_minimum_size.y>0)
-assert(ui.deviceInfo.text=="Floor F000 | Warranty 5 days left | Max 40 traversals/tick",ui.deviceInfo.text)
+assert(ui.deviceInfo.text=="Floor F000 | Warranty 5 days left",ui.deviceInfo.text)
 assert(ui.deviceInfo.tooltip_text:find("AB12") and ui.deviceInfo.tooltip_text:find("day 3"))
 assert(ui.copyAddress.visible and not copied)
 ui.copyAddress.press()
@@ -29,7 +29,7 @@ assert(ui.deviceInfo.text:find("Floor F008 | Warranty 0 days left | Fault: Overv
 fleet=arr(d)
 choose(dev)
 render()
-assert(ui.deviceInfo.text=="Max 40 traversals/tick" and ui.copyAddress.text=="Copy")
+assert(not ui.deviceInfo.visible and ui.copyAddress.text=="Copy")
 ModApiV1.get_base_ui=nil
 ui.copyAddress.press()
 assert(ui.copyAddress.text=="Failed")
@@ -42,7 +42,7 @@ controller.links=arr(ro{get_instance_id=link.get_instance_id,link_controller=ro(
 state.link_controller=ro(controller)
 choose(s.byID.L10)
 render()
-assert(ui.deviceInfo.text=="Fiber OM4 | Daily cost 26 | Max 80 traversals/tick",ui.deviceInfo.text)
+assert(ui.deviceInfo.text=="Fiber OM4 | Daily cost 26",ui.deviceInfo.text)
 assert(not ui.copyAddress.visible)
 assert(ui.deviceInfo.tooltip_text:find("Setup cost 150") and not ui.deviceInfo.tooltip_text:find("OM4"))
 for kind,title in pairs({[0]="cat5 copper",[1]="wideband OM5 fiber"}) do
@@ -52,6 +52,6 @@ for kind,title in pairs({[0]="cat5 copper",[1]="wideband OM5 fiber"}) do
     s.byID.L10.medium=nil
     choose(s.byID.L10)
     render()
-    assert(ui.deviceInfo.text==title.." | Daily cost 79 | Max 30 traversals/tick")
+    assert(ui.deviceInfo.text==title.." | Daily cost 79")
 end
 exitHook()
