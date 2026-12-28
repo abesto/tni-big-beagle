@@ -34,7 +34,7 @@ def read_package():
         for file in files:
             name = "lib/" + file.name if file in modules else file.name
             expected["big-beagle/" + name] = file.read_bytes().replace(b"\r\n", b"\n")
-        for image in ("fleet", "links", "programs", "device"):
+        for image in ("fleet", "routers", "programs", "device", "budget"):
             path_in_repo = f"docs/screenshots/{image}.png"
             expected["big-beagle/" + path_in_repo] = (ROOT / path_in_repo).read_bytes()
         assert sorted(archive.namelist()) == sorted(expected)

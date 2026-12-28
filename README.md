@@ -4,11 +4,11 @@ A network and program monitor for **Tower Networking Inc.** Open Big Beagle on t
 
 **[Download the latest release](https://github.com/abesto/tni-big-beagle/releases/latest)** · [Report an issue](https://github.com/abesto/tni-big-beagle/issues)
 
-| Fleet | Links ranked by saturation | Programs by host | Device history |
-| --- | --- | --- | --- |
-| ![Fleet](docs/screenshots/fleet.png) | ![Links](docs/screenshots/links.png) | ![Programs](docs/screenshots/programs.png) | ![Device](docs/screenshots/device.png) |
-
-These screenshots show the test build. The release moves program load and utilization ahead of raw output on server dashboards.
+| Fleet by saturation | Routers by network use |
+| --- | --- |
+| ![107 targets sorted by Full over one day](docs/screenshots/fleet.png) | ![19 routers sorted by current bandwidth use](docs/screenshots/routers.png) |
+| **Programs by host** | **Server history** |
+| ![Program output and utilization grouped by server](docs/screenshots/programs.png) | ![Four hours of program utilization and bandwidth on @a1ydns](docs/screenshots/device.png) |
 
 ## Install
 
@@ -44,6 +44,8 @@ Open a router and click **Pin**, then return to the fleet and select a link. Whe
 Charts cover 4, 8 or 24 in-game hours. Each bar shows the peak over 5, 10 or 30 minutes respectively. A gap means no observation. A baseline mark means zero. Chart averages and percentiles summarize five-minute peaks.
 
 ## Sampling and saves
+
+![Status panel showing a budget of 1,000 reads per second](docs/screenshots/budget.png)
 
 - **Scan** refreshes the inventory. **Status** shows the queue, polling interval and estimated reads. Click **Budget** in **Status** to cycle through 500, 1,000, 1,500 (default), 2,500 or 4,000 estimated reads per real second. Your save remembers this setting. Each batch delays the next by its cost. Faster game speeds leave fewer readings per in-game hour. In **By slot** mode it prioritizes network use and program readings. Background servers get a full hardware and port check every four slots (20 in-game minutes). Open or pinned devices get full checks on each detail pass. Brief peaks can be missed. To check the impact on game speed, use **Status → Pause sampling**, then **Resume sampling**. This leaves a gap in history.
 - **old** indicates a stale reading. **--** means a value is unavailable.
