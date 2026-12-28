@@ -6,7 +6,7 @@ local log=bridge.log
 -- The bridge does not report remaining sandbox instructions. Charge calls to
 -- getters/arrays, reserve room for UI, and admit at most one deep read per tick.
 local function resetWorker()
-    s.jobs,s.pending={},{}
+    s.jobs,s.pending,s.deviceJobs={},{},{}
     s.stride,s.cool,s.pressure,s.nextSweep,s.nextDetail=1,0,0,0,0
     s.deepCost,s.cursor,s.backgroundAt=0,0,0
     s.sweepSlot,s.fast=nil,false
@@ -14,8 +14,12 @@ local function resetWorker()
 end
 local function enqueue(key,kind,target)
     if s.pending[key] then return end
+    -- A single device may supply several independent program field inspections.
+    local device=kind=="detail" and target.key or kind=="inspect" and target.host.key
+    if kind=="detail" and s.deviceJobs[device] then return end
+    if device then s.deviceJobs[device]=(s.deviceJobs[device] or 0)+1 end
     s.serial=s.serial+1
-    local job={kind=kind,item=target,key=key,born=s.tick,serial=s.serial}
+    local job={kind=kind,item=target,key=key,device=device,born=s.tick,serial=s.serial}
     s.jobs[#s.jobs+1]=job
     s.pending[key]=true
 end
@@ -45,6 +49,10 @@ local function take(remaining,deep)
     s.jobs[best]=s.jobs[#s.jobs]
     s.jobs[#s.jobs]=nil
     s.pending[j.key]=nil
+    if j.device then
+        local remaining=s.deviceJobs[j.device]-1
+        s.deviceJobs[j.device]=remaining>0 and remaining or nil
+    end
     return j
 end
 

@@ -259,7 +259,7 @@ local function sweep()
         s.pos=s.pos%n+1
         local t=s.targets[s.pos]
         local foreground=t==s.target or t==s.pin
-        if not s.fast or foreground or t.slot~=s.slot then
+        if not s.deviceJobs[t.key] and (not s.fast or foreground or t.slot~=s.slot) then
             local o,c=resolve(t)
             if not o then return end
             local left
@@ -277,7 +277,7 @@ local function sweep()
     for i=1,math.min(n,config.sweepBatch) do
         s.cursor=s.cursor%n+1
         local t=s.targets[s.cursor]
-        if t.slot and t.detailSlot~=s.slot and t.kind~="Servers" and not s.pending["detail:"..t.key] then
+        if t.slot and t.detailSlot~=s.slot and t.kind~="Servers" and not s.deviceJobs[t.key] then
             enqueue("detail:"..t.key,"detail",t)
             s.backgroundAt=s.tick+4
             break

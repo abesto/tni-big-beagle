@@ -17,6 +17,30 @@ advance(5)
 assert(dev.n>before and not s.paused)
 ui.statusButton.press()
 
+-- Keep a server queued across timer wraps and changes of foreground priority.
+resetWorker()
+local beforeScan=dev.n
+enqueue("first","detail",dev)
+enqueue("other-key","detail",dev)
+for i=1,6 do
+    s.target=i%2==0 and dev or nil
+    timer.time_left=i+2
+    sampling.sweep()
+end
+assert(#s.jobs==1 and dev.n==beforeScan)
+assert(take(220,false).key=="first")
+enqueue("inspect:dns","inspect",{host=dev})
+enqueue("inspect:controller","inspect",{host=dev})
+take(220,false)
+sampling.sweep()
+assert(#s.jobs==1 and dev.n==beforeScan)
+take(220,false)
+sampling.sweep()
+assert(dev.n==beforeScan+1 and #s.jobs==1)
+s.target=nil
+resetWorker()
+assert(not next(s.deviceJobs))
+
 -- At one slot per 20 callbacks, 107 detailed reads cannot all fit.
 for i=1,105 do
     local uid=i+20
