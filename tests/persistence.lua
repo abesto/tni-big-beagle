@@ -1,3 +1,13 @@
+choose(s.byID.D9)
+ui.style.press()
+ui.style.press()
+local styled=snapshot()
+assert(styled.bb_chart_style_v1=="Lines")
+on_save_import(styled)
+assert(s.chartStyle==3)
+styled.bb_chart_style_v1=nil
+on_save_import(styled)
+assert(s.chartStyle==1)
 local staleQuit=ui.quit.press
 exitHook()
 fleet=arr(host("BB0",42,0))

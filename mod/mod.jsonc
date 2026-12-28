@@ -13,7 +13,7 @@
     "",
     "[b]Programs[/b] groups programs by host. Open a server to see load where available, then output utilization. Switch to a flat list to rank individual programs.",
     "",
-    "[b]History[/b] shows 4, 8 or 24 hours of in-game activity. Pin a device to compare the same metric on another device. Hover over a line segment for the time and peak.",
+    "[b]History[/b] shows 4, 8 or 24 hours of in-game activity. Pin a device to compare the same metric on another device. Choose bars, lines or steps. Hover for the time and peak.",
     "",
     "Your save keeps your settings, up to 24 in-game hours of charts and up to a week of Peak and Full readings. Faster game speeds can leave gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
     "",

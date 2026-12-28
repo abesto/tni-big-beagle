@@ -3,6 +3,7 @@ local config=require("lib.config")
 local bridge=require("lib.bridge")
 local history=require("lib.history")
 local log=bridge.log
+local STYLE="bb_chart_style_v1"
 local HIDDEN="bb_hidden_programs_v1"
 local SETTINGS="bb_settings_v1"
 local HISTORY="bb_history_v3"
@@ -15,6 +16,7 @@ local filters={All=true,Network=true,Routers=true,Switches=true,Servers=true,Lin
 local rows={[0]=true,[8]=true,[16]=true,[24]=true,[36]=true}
 
 local function defaults()
+    s.chartStyle=1
     s.hiddenPrograms={}
     s.budget=config.defaultBudget
     s.horizon,s.bin,s.programs,s.grouped,s.includeAll,s.manual=1,1,false,true,false,nil
@@ -105,6 +107,7 @@ end
 local function export(data)
     local payload,raw=encode()
     data[SETTINGS]=settings()
+    data[STYLE]=config.chartStyles[s.chartStyle]
     local names={}
     for name in pairs(s.hiddenPrograms) do names[#names+1]=name end
     table.sort(names)
@@ -125,11 +128,14 @@ local function decode(data)
     if payload=="" then format,payload=V2,read(data,V2) end
     if payload=="" then format,payload=LEGACY,read(data,LEGACY) end
     if #payload>config.saveBytes then log("history too large: "..#payload.." bytes") payload="" end
-    return {hidden=read(data,HIDDEN),prefs=read(data,SETTINGS),payload=payload,format=format}
+    return {style=read(data,STYLE),hidden=read(data,HIDDEN),prefs=read(data,SETTINGS),payload=payload,format=format}
 end
 local function apply(save)
     defaults()
     applySettings(save.prefs)
+    for i,name in ipairs(config.chartStyles) do
+        if name==save.style then s.chartStyle=i end
+    end
     for name in (save.hidden or ""):gmatch("[^\n]+") do s.hiddenPrograms[name]=true end
     s.waiting=nil
     log(save.payload=="" and "no saved history" or "history import "..#save.payload.." bytes ("..save.format..")")

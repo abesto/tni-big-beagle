@@ -41,7 +41,9 @@ Open a device to see its floor and warranty days left. Hardware faults appear al
 
 **Traversals / tick** shows traffic against installed capacity. **Nominal** is the current rated maximum where known. Each chart scales to the higher of that value and the observed peak. A red line marks the nominal value. Pinned comparisons use the larger scale across both devices.
 
-Each port has one chart with a teal line for received traffic and an amber line for sent traffic. Both directions share a scale. These are changes in the port counters between samples. A gap means there was no reading.
+Use the **Auto** button beside **Pin** to cycle through **Auto**, **Bars**, **Lines** and **Steps**. The choice applies to all charts in this save. Auto draws bars for a single series and steps for multiple series. Steps hold each interval’s peak until the next boundary.
+
+Each port has one chart with received traffic in teal and sent traffic in amber. Both directions share a scale. These are changes in the port counters between samples. A gap means there was no reading.
 
 Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
 
@@ -49,9 +51,9 @@ Choose **Programs → Hide...** and click a program name to hide it on every hos
 
 ## Compare two devices
 
-Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, the charts share a time window and scale. **Metrics** lets you search for ports, programs and other counters. Labels below each chart show the in-game day and time at the start, midpoint and latest minute. Hover over a line segment for the time interval and reading at its right endpoint.
+Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, Big Beagle overlays the pinned readings in lilac on the first chart. For ports, pinned RX is lilac and pinned TX is pink. Bars sit side by side. **Metrics** lets you search for ports, programs and other counters. Labels below each chart show the in-game day and time at the start, midpoint and latest minute. Hover over a reading for its interval and value.
 
-Charts cover 4, 8 or 24 in-game hours. Each point shows the peak over 5, 10 or 30 minutes respectively. A gap means no observation. Isolated readings appear as dots. A point on the baseline means zero. Chart averages and percentiles summarize five-minute peaks.
+Charts cover 4, 8 or 24 in-game hours. Each point shows the peak over 5, 10 or 30 minutes respectively. A gap means no observation. In Lines mode, isolated readings appear as dots. A point on the baseline means zero. Chart averages and percentiles summarize five-minute peaks.
 
 ## Sampling and saves
 
