@@ -246,7 +246,7 @@ enqueue("bg","detail",bg)
 enqueue("front","detail",s.target)
 assert(#s.jobs==2 and not take(100,false))
 assert(take(220,false).key=="front")
-s.tick=s.tick+192
+s.workTick=s.workTick+192
 enqueue("new","sweep")
 assert(take(220,false).key=="bg")
 resetWorker()
@@ -261,7 +261,7 @@ c.running_programs=programs
 for i=1,3 do
     enqueue("heavy","detail",bg)
     s.reads=0
-    s.tick=s.tick+1
+    s.workTick=s.workTick+1
     worker(0)
     assert(s.reads>=SOFT*.8 and s.reads<=SOFT,s.reads)
 end
@@ -297,6 +297,7 @@ assert(not s.active)
 on_game_state_ready()
 advance(5)
 state.game_time_str=nil
+wallMs=wallMs+tickMs
 on_game_tick()
 assert(not s.active)
 -- Desktop tiles must work without loading scripts or building native scenes.

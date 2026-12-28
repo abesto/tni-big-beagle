@@ -9,6 +9,7 @@ local filters={All=true,Network=true,Routers=true,Switches=true,Servers=true,Lin
 local rows={[0]=true,[8]=true,[16]=true,[24]=true,[36]=true}
 
 local function defaults()
+    s.budget=config.defaultBudget
     s.horizon,s.bin,s.programs,s.grouped,s.includeAll,s.manual=1,1,false,true,false,nil
     s.views={{filter="Network",sort=3,desc=true},{filter="Servers",sort=3,desc=true}}
     s.filter,s.sort,s.desc="Network",3,true
@@ -24,6 +25,7 @@ local function settings()
         values[#values+1]=view.sort
         values[#values+1]=view.desc and 1 or 0
     end
+    values[13]=s.budget
     return table.concat(values,",")
 end
 
@@ -31,7 +33,7 @@ local function applySettings(text)
     if #text>120 then return end
     local a={}
     for v in (text..","):gmatch("([^,]*),") do a[#a+1]=v end
-    if #a~=12 then return end
+    if #a~=12 and #a~=13 then return end
     local h,b,m=tonumber(a[1]),tonumber(a[2]),tonumber(a[3])
     if not config.horizons[h] or (b~=1 and b~=2 and b~=6) or not rows[m] then return end
     for _,i in ipairs({4,5,6,9,12}) do if a[i]~="0" and a[i]~="1" then return end end
@@ -41,6 +43,7 @@ local function applySettings(text)
         if not a[i+1]:match("^[1-6]$") then return end
         views[#views+1]={filter=a[i],sort=tonumber(a[i+1]),desc=a[i+2]=="1"}
     end
+    if config.readBudgets[tonumber(a[13])] then s.budget=tonumber(a[13]) end
     s.views,s.horizon,s.bin,s.manual=views,h,b,m~=0 and m or nil
     s.programs,s.grouped,s.includeAll=a[4]=="1",a[5]=="1",a[6]=="1"
     local view=views[s.programs and 2 or 1]

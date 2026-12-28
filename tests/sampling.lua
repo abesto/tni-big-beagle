@@ -66,13 +66,13 @@ for _,t in ipairs(s.targets) do
     if t.kind=="Servers" then assert(t.detailSlot>=s.slot-1) end
 end
 
--- With spare callbacks, pace the worker without leaving holes in fleet coverage.
+-- With spare callbacks, collect a full fleet even as the game speed changes.
 state.time_mult=2
 for step=1,6 do
     state.game_time_str=string.format("17:%02d",5+step*5)
     advance(60)
     if step>=3 then
-        assert(s.pace>=2 and s.fast)
+        assert(s.fast)
         for _,t in ipairs(s.targets) do
             assert(t.slot==s.slot,t.key)
             if t.kind=="Servers" then

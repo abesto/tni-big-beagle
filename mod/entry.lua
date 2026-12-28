@@ -37,6 +37,35 @@ local function attach()
     s.hooked=result==0
     log("world exit hook "..tostring(result))
 end
+-- Time is an engine singleton. Unlike game time it keeps the same rate at 4x.
+local function realMillis(delta)
+    if not s.clockChecked then
+        s.clockChecked=true
+        s.clock=Time or call(Engine,"get_singleton","Time")
+    end
+    if s.clock then
+        local ms=call(s.clock,"get_ticks_msec")
+        if bridge.num(ms) then return ms end
+        s.clock=nil
+        s.dueMs=nil
+    end
+    -- Some bridges restrict singleton access. Estimate elapsed wall time from
+    -- rendered frames so multiple game ticks in a frame never create extra credit.
+    local frame=call(Engine,"get_process_frames")
+    if bridge.num(frame) then
+        if not s.frame or frame-s.frame>=30 then
+            local fps=call(Engine,"get_frames_per_second")
+            s.fps=bridge.num(fps) and fps>0 and fps or 60
+            s.frame=frame
+        end
+        s.elapsed=(s.elapsed or 0)+math.max(0,frame-(s.lastFrame or frame))*1000/s.fps
+        s.lastFrame=frame
+    else
+        local scale=get(Engine,"time_scale")
+        s.elapsed=(s.elapsed or 0)+(delta or 0)*1000/(bridge.num(scale) and scale>0 and scale or 1)
+    end
+    return s.elapsed
+end
 local function tick(poll)
     if not poll and s.hooked and ui.ready and s.tick%10~=0 and not ui.restoreScroll then
         if s.tick%3==0 then display.syncApp() end
@@ -78,9 +107,15 @@ local function tick(poll)
     local drawing=visible and s.tick%10==0 and s.dirty
     local tinting=visible and ui.colorQ[ui.colorAt]~=nil
     if poll then
+        s.workTick=s.workTick+1
         queue.worker((drawing or ui.job and not ui.ready) and 135 or (tinting and 30 or 0),sampling)
         s.workerReads=s.reads
-        s.pollAt=s.tick+(s.pending.sweep and 1 or s.pace)
+        -- Charge the completed batch before another can start. Never bank idle time.
+        -- A redraw may leave too little room for even one job. Retry that
+        -- sweep sooner so a regular polling interval cannot lock onto redraws.
+        local minimum=drawing and s.pending.sweep and 0 or 1000/30
+        local cost=math.max(minimum,1000*s.reads/config.readBudgets[s.budget])
+        s.dueMs=s.realMs+cost
     end
     if s.target and s.byID[s.target.key]~=s.target then
         display.backToFleet()
@@ -140,8 +175,16 @@ end
 function on_game_tick(delta)
     if not s.active then return end
     s.tick=s.tick+1
-    -- The exit hook still runs while paused. Check for a rebuilt desktop once per 60 ticks.
-    local poll=not s.paused and (s.scan or s.tick>=s.pollAt)
+    if not s.paused then
+        s.reads=0
+        s.realMs=realMillis(delta)
+        if not s.clockMode then
+            s.clockMode=s.clock and "Time" or s.frame and "frames" or "delta"
+            log("budget clock="..s.clockMode.." reads/sec="..config.readBudgets[s.budget])
+        end
+    end
+    local poll=not s.paused and (not s.dueMs or s.realMs>=s.dueMs)
+    -- Keep checking for a rebuilt desktop even when the worker is idle.
     if not poll and s.hooked and ui.ready and s.tick%60~=0 then
         if not ui.open then return end
         if s.tick%10~=0 and s.tick%3~=0 and not ui.restoreScroll

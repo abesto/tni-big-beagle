@@ -45,7 +45,7 @@ Charts cover 4, 8 or 24 in-game hours. Each bar shows the peak over 5, 10 or 30 
 
 ## Sampling and saves
 
-- **Scan** refreshes the inventory. **Status** shows the queue, polling interval and estimated reads. At higher speeds the worker spaces out polls based on how long the last five in-game minutes took. In **By slot** mode it prioritizes network use and program readings. Background servers get a full hardware and port check every four slots (20 in-game minutes). Open or pinned devices get full checks on each detail pass. Brief peaks can be missed. To check the impact on game speed, use **Status → Pause sampling**, then **Resume sampling**. This leaves a gap in history.
+- **Scan** refreshes the inventory. **Status** shows the queue, polling interval and estimated reads. Click **Budget** in **Status** to cycle through 500, 1,000, 1,500 (default), 2,500 or 4,000 estimated reads per real second. Your save remembers this setting. Each batch delays the next by its cost. Faster game speeds leave fewer readings per in-game hour. In **By slot** mode it prioritizes network use and program readings. Background servers get a full hardware and port check every four slots (20 in-game minutes). Open or pinned devices get full checks on each detail pass. Brief peaks can be missed. To check the impact on game speed, use **Status → Pause sampling**, then **Resume sampling**. This leaves a gap in history.
 - **old** indicates a stale reading. **--** means a value is unavailable.
 - Each save retains dashboard settings and up to four hours of selected readings, limited to 256 KiB, 256 targets and eight series per target. Longer ranges fill as you play. Matching uses hardware address and model for devices and descriptions for links. Ambiguous matches are skipped.
 
@@ -66,7 +66,7 @@ python -m pip install --only-binary=:all: -r tests/requirements.txt
 python tests/run.py
 ```
 
-The tests run the packaged entry point against a mock Godot bridge. They cover dashboard interactions, disappearing devices, persistence and a 107-target workload. Run `python tests/profile.py` to measure Lua work and slot coverage for 107 targets. The mock assumes 80, 40 and 20 callbacks per five-minute slot at 1×, 2× and 4×. These timings exclude the game engine. Check the launcher, save reload and shutdown in the game before publishing.
+The tests run the packaged entry point against a mock Godot bridge. They cover dashboard interactions, disappearing devices, persistence and a 107-target workload. Run `python tests/profile.py` to measure Lua work and slot coverage for 107 targets. The mock assumes 60 callbacks per real second and 80, 40 and 20 callbacks per five-minute slot at 1×, 2× and 4×. These timings exclude the game engine. Check the launcher, save reload and shutdown in the game before publishing.
 
 ## Release
 

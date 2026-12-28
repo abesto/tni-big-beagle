@@ -615,14 +615,16 @@ local function renderCards(t,key)
 end
 local function diagnostics()
     local state=s.paused and "Paused" or s.pendingHistory and "Restoring" or s.scan and "Scanning" or s.waiting and "Waiting for devices" or "Ready"
-    local interval=s.fast and "By slot" or "1/"..(s.stride*s.pace)
+    local interval=s.fast and "By slot" or "1/"..s.stride
     local inventory=state.."  |  "..#s.targets.." targets  |  Sweep "..interval
-    local queue=#s.jobs.." queued  |  oldest "..(s.oldestAge or 0).." ticks  |  "..(s.workerReads or 0).."/"..config.SOFT.." reads"
+    local queue=#s.jobs.." queued  |  oldest "..(s.oldestAge or 0).." passes  |  "..(s.workerReads or 0).."/"..config.SOFT.." reads"
     setText(ui.statusButton,s.paused and "Paused" or s.stride>1 and "1/"..s.stride or "Status")
     hint(ui.statusButton,inventory.."\n"..queue.."\nClick for collector details.")
+    ui.budgetRow.visible=ui.status.visible
     ui.pause.visible=ui.status.visible
     ui.scan.disabled=s.paused or false
     if ui.status.visible then
+        setText(ui.budget,"Budget "..config.readBudgets[s.budget].."/s")
         setText(ui.pause,s.paused and "Resume sampling" or "Pause sampling")
         setText(ui.status,inventory.."\n"..queue)
     end
@@ -969,13 +971,19 @@ local function mount(screen)
     ui.status=label(box)
     ui.status.visible=false
     dataFont(ui.status)
-    ui.pause=button(box,"Pause sampling",function()
+    ui.budgetRow=line(box)
+    ui.budgetRow.visible=false
+    ui.budget=button(ui.budgetRow,"Budget",function()
+        s.budget=s.budget%#config.readBudgets+1
+    end)
+    hint(ui.budget,"Cycle estimated reads per real second.\nLower rates leave more gaps at high game speeds.")
+    ui.pause=button(ui.budgetRow,"Pause sampling",function()
         s.paused=not s.paused
         s.dirty=true
     end)
     ui.pause.visible=false
     hint(ui.pause,"Stop the sampling worker until you resume. Missed readings stay empty.")
-    hint(ui.status,"A sweep checks up to "..config.sweepBatch.." targets per batch.\nTicks count game callbacks. Reads estimate bridge load.\nold = stale, -- = unavailable, * = partial history.")
+    hint(ui.status,"A sweep checks up to "..config.sweepBatch.." targets per batch.\nPasses count worker runs. Reads estimate bridge load.\nold = stale, -- = unavailable, * = partial history.")
     rule(box)
     coroutine.yield()
     local browser=make("VBoxContainer",box)

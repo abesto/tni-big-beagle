@@ -27,6 +27,7 @@ local function simulate()
     end
     local function measure(name,speed)
         state.time_mult=speed
+        tickMs=1000/60
         local ticks=80/speed
         local network,servers=0,0
         local slots=math.ceil(600/ticks)

@@ -109,7 +109,7 @@ local function inventory()
     for i=1,#scan.items do
         if not order[i] then order[i],j=others[j],j+1 end
     end
-    s.order,s.serverCount,s.pace=order,#servers,1
+    s.order,s.fast,s.sweepSlot=order,false,nil
     s.inventoryVersion=(s.inventoryVersion or 0)+1
     s.targets,s.byID,s.scan,s.pos=scan.items,scan.byID,nil,0
     if s.pin and s.byID[s.pin.key]~=s.pin then s.pin=nil end
@@ -293,18 +293,8 @@ local function sweep()
     local n=#s.targets
     if n==0 then return end
     if s.sweepSlot~=s.slot then
-        local elapsed=s.sweepSlot and s.slot==s.sweepSlot+1 and s.tick-s.slotStart
-        local speed=get(s.world,"time_mult")
-        local limit=num(speed) and speed>=1 and math.min(4,math.floor(speed)+1) or 1
-        -- Leave room for a whole sweep plus redraws and one detail job per server.
-        local needed=math.max(math.ceil(n/config.sweepBatch),s.serverCount)+2
-        s.pace=elapsed and math.max(1,math.min(limit,math.floor(elapsed/needed))) or 1
-        s.fast=elapsed and elapsed<n*s.pace or false
-        if elapsed and (not s.loggedSpeed or speed~=s.lastSpeed) then
-            log("speed="..tostring(speed).." ticks/slot="..tostring(elapsed).." poll interval="..s.pace)
-            s.loggedSpeed,s.lastSpeed=true,speed
-        end
-        s.sweepSlot,s.slotStart=s.slot,s.tick
+        s.fast=s.sweepSlot and (s.slot>s.sweepSlot+1 or s.workTick-s.slotStart<n) or false
+        s.sweepSlot,s.slotStart=s.slot,s.workTick
     end
     for i=1,math.min(n,config.sweepBatch) do
         s.pos=s.pos%n+1
@@ -324,13 +314,13 @@ local function sweep()
     end
     -- Admit background details in rotation. Enqueuing the entire fleet every
     -- slot costs more than the worker can drain at high simulation speeds.
-    if #s.jobs>=4 or (s.fast and s.tick<s.backgroundAt) then return end
+    if #s.jobs>=4 or (s.fast and s.workTick<s.backgroundAt) then return end
     for i=1,math.min(n,config.sweepBatch) do
         s.cursor=s.cursor%n+1
         local t=s.targets[s.cursor]
         if t.slot and t.detailSlot~=s.slot and t.kind~="Servers" and not s.deviceJobs[t.key] then
             enqueue("detail:"..t.key,"detail",t)
-            s.backgroundAt=s.tick+(s.fast and 8 or 4)
+            s.backgroundAt=s.workTick+(s.fast and 8 or 4)
             break
         end
     end

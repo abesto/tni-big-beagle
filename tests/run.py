@@ -14,6 +14,7 @@ CASES = {
     "dashboard": "dashboard_setup",
     "sampling": "dashboard_setup",
     "idle": "dashboard_setup",
+    "budget": "dashboard_setup",
     "midnight": "dashboard_setup",
     "disappearing_device": "dashboard_setup",
     "persistence": "persistence_setup",
