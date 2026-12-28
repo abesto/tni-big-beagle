@@ -671,7 +671,21 @@ end
 local function limitText(key,limit)
     return limit and ("Nominal "..fmt(limit)..(key:find("%%") and "%" or "")) or ""
 end
+local function timeAxis()
+    if ui.axisSlot~=s.slot or ui.axisBin~=s.bin then
+        local start=(s.slot-W*s.bin+1)*5
+        local middle=start+W*s.bin*5/2
+        ui.axisStart=start>=0 and stamp(start) or ""
+        ui.axisMiddle=middle>=0 and stamp(middle) or ""
+        ui.axisSlot,ui.axisBin=s.slot,s.bin
+    end
+    if ui.axisMinute~=s.minute then
+        ui.axisEnd=stamp(s.minute)
+        ui.axisMinute=s.minute
+    end
+end
 local function renderCards(t,key)
+    timeAxis()
     local ref=s.pin
     local pinned=ref and ref~=t
     local compare=pinned and ref.series[key]~=nil
@@ -717,6 +731,9 @@ local function renderCards(t,key)
                 setText(card.stats,(data.n<W*s.bin and data.n>0 and "Peak* " or "Peak ")..fmt(data.peak)..unit.."   P95 "..fmt(data.p95)..unit.."   |   0 - "..fmt(top)..unit)
             end
             paint(card.plot,data,top,k)
+            setText(card.axis[1],ui.axisStart)
+            setText(card.axis[2],ui.axisMiddle)
+            setText(card.axis[3],ui.axisEnd)
         end
     end
 end
@@ -1382,6 +1399,15 @@ local function mount(screen)
             dataFont(ui.refTitle)
             shadeText(ui.refTitle,"amber")
             ui.refPlot=plot(1,.68,.28,body)
+        end
+        local axis=line(body)
+        card.axis={}
+        for j=1,3 do
+            local tick=label(axis)
+            tick.horizontal_alignment=j-1
+            dataFont(tick,-1)
+            shadeText(tick,"quiet")
+            card.axis[j]=tick
         end
         ui.cards[i]=card
     end

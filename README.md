@@ -47,7 +47,7 @@ Choose **Programs → Hide...** and click a program name to hide it on every hos
 
 ## Compare two devices
 
-Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, the charts share a time window and scale. **Metrics** lets you search for ports, programs and other counters. Hover over a reading or bar for context.
+Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, the charts share a time window and scale. **Metrics** lets you search for ports, programs and other counters. Labels below each chart show the in-game day and time at the start, midpoint and latest minute. Hover over a bar for its exact time interval.
 
 Charts cover 4, 8 or 24 in-game hours. Each bar shows the peak over 5, 10 or 30 minutes respectively. A gap means no observation. A baseline mark means zero. Chart averages and percentiles summarize five-minute peaks.
 

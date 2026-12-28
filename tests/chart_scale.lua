@@ -7,6 +7,16 @@ local function open(key)
 end
 local tr="Traversals / tick"
 local card=open(tr)
+assert(card.axis[1].text=="D16 08:05" and card.axis[2].text=="D16 10:05")
+assert(card.axis[3].text=="D16 12:00")
+ui.range.press()
+assert(card.axis[1].text=="D16 04:05" and card.axis[2].text=="D16 08:05")
+ui.range.press()
+assert(card.axis[1].text=="D15 12:05" and card.axis[2].text=="D16 00:05")
+s.minute=s.minute+2
+render()
+assert(card.axis[3].text=="D16 12:02")
+ui.range.press()
 assert(card.limit.text=="Nominal 40" and card.plot.scale==40)
 local put=writer(dev,s.slot,dev.network)
 put(tr,48)
