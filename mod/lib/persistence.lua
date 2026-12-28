@@ -4,7 +4,11 @@ local bridge=require("lib.bridge")
 local history=require("lib.history")
 local log=bridge.log
 local SETTINGS="bb_settings_v1"
-local HISTORY="bb_history_v1"
+local HISTORY="bb_history_v2"
+local LEGACY="bb_history_v1"
+local codec=require("lib.codec")
+local retention=math.max(config.saveSlots,config.saveFleetSlots)
+local maxRecordBytes=400+config.KEEP*27+config.horizons[#config.horizons][2]*34
 local filters={All=true,Network=true,Routers=true,Switches=true,Servers=true,Links=true}
 local rows={[0]=true,[8]=true,[16]=true,[24]=true,[36]=true}
 
@@ -50,8 +54,7 @@ local function applySettings(text)
     s.filter,s.sort,s.desc=view.filter,view.sort,view.desc
 end
 
--- Only compact strings cross the save dictionary boundary. Empty fields
--- preserve gaps. The last slot number anchors each series in simulation time.
+-- Keep the original payload intact if the player saves during import.
 local function encode()
     if s.pendingHistory then return s.pendingHistory end
     if not s.slot then return "" end
@@ -72,14 +75,15 @@ local function encode()
     end
     for id,t in pairs(s.waiting or {}) do
         if #eligible>=config.saveTargets then break end
-        if (ids[id] or 0)<2 and t.last>s.slot-config.saveSlots then eligible[#eligible+1]=t end
+        if (ids[id] or 0)<2 and t.last>s.slot-retention then eligible[#eligible+1]=t end
     end
     -- Round-robin by series so a single busy host cannot fill the budget.
     for rank=1,config.saveSeries do
         for _,t in ipairs(eligible) do
             local a=t.saved[rank]
-            if a and a.last>s.slot-config.saveSlots then
-                local line=t.identity.."\t"..a.key.."\t"..a.last.."\t"..table.concat(a.values,",").."\n"
+            if a and a.last>s.slot-history.lifetime(a.key) then
+                local h=a.fleet or (t.coverage and t.coverage[a.key])
+                local line=t.identity.."\t"..a.key.."\t"..a.last.."\t"..a.data.."\t"..codec.packFleet(h).."\n"
                 if bytes+#line>config.saveBytes then
                     log("save history cap reached at "..bytes.." bytes")
                     return table.concat(records)
@@ -95,7 +99,9 @@ end
 local function export(data)
     local payload=encode()
     data[SETTINGS]=settings()
-    data[HISTORY]=payload
+    local legacy=s.pendingHistory and s.pendingLegacy
+    data[LEGACY]=legacy and payload or ""
+    data[HISTORY]=legacy and "" or payload
     log("saved "..#payload.." history bytes")
 end
 local function read(data,key)
@@ -104,13 +110,16 @@ local function read(data,key)
 end
 local function decode(data)
     local payload=read(data,HISTORY)
+    local legacy=payload==""
+    if legacy then payload=read(data,LEGACY) end
     if #payload>config.saveBytes then payload="" end
-    return {prefs=read(data,SETTINGS),payload=payload}
+    return {prefs=read(data,SETTINGS),payload=payload,legacy=legacy}
 end
 local function apply(save)
     defaults()
     applySettings(save.prefs)
     s.waiting=nil
+    s.pendingLegacy=save.legacy
     s.pendingHistory=save.payload~="" and save.payload or nil
 end
 
@@ -123,10 +132,10 @@ local function indexHistory(scan)
         end
     end
     scan.ids,scan.cursor,scan.records=ids,1,0
-    scan.waiting,scan.retry={},{}
+    scan.waiting,scan.retry,scan.unmatched={},{},0
     for id,group in pairs(s.waiting or {}) do
         local t=ids[id]
-        if group.last>s.slot-config.saveSlots then
+        if group.last>s.slot-retention then
             if t then
                 for _,a in ipairs(group.saved) do
                     scan.retry[#scan.retry+1]={target=t,series=a}
@@ -140,54 +149,130 @@ local function indexHistory(scan)
 end
 
 local function restore(t,a)
-    local k=a.key
-    if a.last<=s.slot-config.saveSlots then return end
-    local start=a.last-#a.values+1
-    local finish=a.last
-    local live=t.series[k]
-    if live then
-        -- A device may have reported live samples before its address appeared.
-        -- Rebuild this series in time order so rolling peaks include both sources.
-        if t.coverage then t.coverage[k]=nil end
-        finish=s.slot
+    local key=a.key
+    if a.last<=s.slot-history.lifetime(key) then return end
+    local live=t.series[key]
+    if not live and #t.names>=config.maxSeries then return end
+    local samples=codec.unpackChart(a.data,false)
+    if not samples then return end
+    local start=a.last-#samples+1
+    local first=math.max(start,s.slot-config.saveSlots+1)
+    if not live then
+        -- Rehydrate the ring directly. Replaying every point through the
+        -- sampler would rebuild the encoded string for each of 288 slots.
+        local values={}
+        for slot=first,a.last do
+            local v=samples[slot-start+1]
+            if v then
+                local i=bridge.wrap(slot,config.KEEP)
+                t.tags[i],values[i]=slot,v
+            end
+        end
+        t.names[#t.names+1]=key
+        t.series[key]=values
+        t.lastSeen=t.lastSeen or {}
+        t.lastSeen[key]=a.last*5
+        if first>start and first<=a.last then
+            local tokens={}
+            for i=first-start+1,#samples do
+                tokens[#tokens+1]=samples[i] and codec.token(samples[i]) or " "
+            end
+            a.data=table.concat(tokens)
+        end
+        a.count=math.max(1,a.last-first+1)
+        a.tail=#codec.token(samples[#samples])
+        if first>a.last then a.data=codec.token(samples[#samples]) end
+        t.saved=t.saved or {}
+        t.saved[key]=a
+        t.saved[#t.saved+1]=a
+        if a.fleet then
+            t.coverage=t.coverage or {}
+            t.coverage[key],a.fleet=a.fleet,nil
+        end
+        return
+    end
+
+    -- An address can appear after collection has started. Merge the saved
+    -- maxima with newer readings without treating missed slots as zeroes.
+    local newer=t.coverage and t.coverage[key]
+    if a.fleet then
+        t.coverage=t.coverage or {}
+        t.coverage[key]=a.fleet
+        if newer then
+            local week=config.horizons[#config.horizons][2]
+            local p=newer.first
+            -- For a discarded peak, only its saturation flag matters. A later
+            -- candidate dominates it for every window that still contains it.
+            for i=1,#newer.data do
+                local slot=newer.last-#newer.data+i
+                local peak=p<=newer.lastPeak and newer.peaks[bridge.wrap(p,week)]
+                local mark=newer.data:sub(i,i)
+                if slot>=a.last and mark~="-" then
+                    local v=peak and peak.slot==slot and peak.v or mark=="F" and 100 or 0
+                    history.observe(t,key,slot,v)
+                end
+                if peak and peak.slot==slot then p=p+1 end
+            end
+        end
+    end
+    if first>a.last then
+        -- An old fleet record may outlive all its chart points.
+        if not (t.saved and t.saved[key]) then
+            history.remember(t,key,a.last,samples[#samples])
+        end
+        first=s.slot-config.saveSlots+1
+    elseif t.saved and t.saved[key] then
+        t.saved[key].last=nil
     end
     local scratch={}
-    for slot=math.max(start,s.slot-config.saveSlots+1),finish do
-        local v=tonumber(a.values[slot-start+1])
+    for slot=first,s.slot do
         local i=bridge.wrap(slot,config.KEEP)
-        if live and t.tags[i]==slot and live[i] then
+        local v=samples[slot-start+1]
+        if t.tags[i]==slot and live[i] then
             v=math.max(v or live[i],live[i])
             live[i]=nil
         end
-        if v then history.writer(t,slot,scratch)(k,v) end
+        if v then history.writer(t,slot,scratch,nil,true)(key,v) end
     end
 end
 
 local function readRecord(scan,line)
-    local id,key,last,text=line:match("^([^\t]+)\t([^\t]+)\t(%d+)\t([^\t]+)$")
+    local id,key,last,text=line:match("^([^\t]+)\t([^\t]+)\t(%d+)\t(.+)$")
     last=tonumber(last)
-    if not last or last>s.slot or last<=s.slot-config.saveSlots or #id>180 or
-        #text>config.saveSlots*26 or not history.saveKey(key) then return end
+    if not last or last>s.slot or #id>180 or id:find("%c") or not history.saveKey(key)
+        or last<=s.slot-history.lifetime(key) then return end
     local t=scan.ids[id]
     if t==false or (t and t.series[key]) then return end
-    local values={}
-    for token in (text..","):gmatch("([^,]*),") do
-        if #values>=config.saveSlots then return end
-        if token~="" and not bridge.num(tonumber(token)) then return end
-        values[#values+1]=token
-    end
-    local a={key=key,last=last,values=values}
+    local data,flags=text:match("^([^\t]+)\t(.*)$")
+    local a={key=key,last=last,data=data}
+    if s.pendingLegacy then
+        local values=codec.unpackChart(text,true)
+        if not values then return end
+        local tokens,temp={},{}
+        for i,v in ipairs(values) do
+            tokens[i]=v and codec.token(v) or " "
+            if v and history.fleetKey(key) then history.observe(temp,key,last-#values+i,v) end
+        end
+        a.data,a.fleet=table.concat(tokens),temp.coverage and temp.coverage[key]
+    elseif not data or #data>config.KEEP*27 then return
+    elseif history.fleetKey(key) then
+        a.fleet=codec.unpackFleet(flags,last)
+        if not a.fleet then return end
+    elseif flags~="" then return end
     if t then
         if not t.saved or #t.saved<config.saveSeries then restore(t,a) end
         return
     end
     local group=scan.waiting[id]
     if not group then
+        if scan.unmatched>=config.saveTargets then return end
+        scan.unmatched=scan.unmatched+1
         group={identity=id,last=last,saved={}}
         scan.waiting[id]=group
     end
-    if #group.saved<config.saveSeries then
+    if #group.saved<config.saveSeries and not group.saved[key] then
         group.saved[#group.saved+1]=a
+        group.saved[key]=a
         group.last=math.max(group.last,last)
     end
 end
@@ -196,7 +281,7 @@ local function restoring(scan)
     if not s.pendingHistory and not s.waiting then return false end
     if not scan.records then indexHistory(scan) end
     -- Keep the original save available until this scan commits.
-    for i=1,2 do
+    for i=1,4 do
         local job=table.remove(scan.retry)
         if job then
             restore(job.target,job.series)
@@ -207,7 +292,7 @@ local function restoring(scan)
                 s.waiting=next(scan.waiting) and scan.waiting or nil
                 return false
             end
-            if stop-scan.cursor<=config.saveSlots*26+320 then
+            if stop-scan.cursor<=maxRecordBytes then
                 readRecord(scan,s.pendingHistory:sub(scan.cursor,stop-1))
             end
             scan.cursor=stop+1

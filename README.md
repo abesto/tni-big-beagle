@@ -14,9 +14,9 @@ A network and program monitor for **Tower Networking Inc.** Open Big Beagle on t
 
 ## Install
 
-Big Beagle 0.1.0 targets Tower Networking Inc. 0.14.4 and [LuaJIT Support](https://github.com/treefarmer741/Tower-Networking-Inc-modding-kit) 0.2.1. Back up your save before trying this early release.
+Big Beagle 0.2.0 targets Tower Networking Inc. 0.14.4 and [LuaJIT Support](https://github.com/treefarmer741/Tower-Networking-Inc-modding-kit) 0.2.1. Back up your save before trying this early release.
 
-1. Close the game. Download `big-beagle-0.1.0.zip` from the release assets. GitHub's automatic source archives have a different folder layout.
+1. Close the game. Download `big-beagle-0.2.0.zip` from the release assets. GitHub's automatic source archives have a different folder layout.
 2. Extract the ZIP into `%APPDATA%\Godot\app_userdata\Tower Networking Inc\mods` on Windows. The manifest should be at `mods\big-beagle\mod.jsonc`. When upgrading, replace the previous `big-beagle` folder.
 3. Enable LuaJIT Support and Big Beagle in Mod Manager. If you used a development build, select the new version when updating the preset.
 4. Load a save, open the primary MobileOS computer and scroll to **Big Beagle**.
@@ -51,7 +51,23 @@ Charts cover 4, 8 or 24 in-game hours. Each bar shows the peak over 5, 10 or 30 
 
 - **Scan** refreshes the inventory. **Status** shows the queue, polling interval and estimated reads. Click **Budget** in **Status** to cycle through 500, 1,000, 1,500 (default), 2,500 or 4,000 estimated reads per real second. Your save remembers this setting. Each batch delays the next by its cost. Faster game speeds leave fewer readings per in-game hour. In **By slot** mode it prioritizes network use and program readings. Background servers get a full hardware and port check every four slots (20 in-game minutes). Open or pinned devices get full checks on each detail pass. Brief peaks can be missed. To check the impact on game speed, use **Status → Pause sampling**, then **Resume sampling**. This leaves a gap in history.
 - **old** indicates a stale reading. **--** means a value is unavailable.
-- Each save retains dashboard settings and up to four hours of selected readings, limited to 256 KiB, 256 targets and eight series per target. Longer ranges fill as you play. Matching uses hardware address and model for devices and descriptions for links. Ambiguous matches are skipped.
+
+### What survives a reload?
+
+Big Beagle saves dashboard settings and up to **24 in-game hours of five-minute chart peaks**, including port activity and program load. For **Peak** and **Full**, it keeps up to **seven in-game days** of network and program utilization. Gaps stay empty and only observed slots count toward Full.
+
+You can load a 0.1.0 save. Its existing readings carry over and the longer history fills as you play. Keep a backup if you plan to downgrade. Version 0.1.0 cannot read the new history format.
+
+Big Beagle matches devices by hardware address and model, and links by description. It skips ambiguous matches. History loads in batches. Check **Status** for **Restoring** after you load a save.
+
+To change retention, edit `lib/config.lua` in the installed mod before starting the game. Both settings count five-minute slots.
+
+| Setting | Default | Range |
+| --- | ---: | --- |
+| `saveSlots` | 288 | 1–288 (24 hours) |
+| `saveFleetSlots` | 2016 | 1–2016 (7 days) |
+
+The default save limits are 8 MiB of history, 256 targets and 96 metrics per target. If the history reaches the byte limit, Big Beagle logs a warning and omits the remaining records. Reducing retention can discard older readings on your next save.
 
 ## Build and test
 
@@ -61,7 +77,7 @@ Use Python 3.13 from the repository root. Building requires only the standard li
 python build.py
 ```
 
-The installable archive is written to `dist/big-beagle-0.1.0.zip`. The builder packages the Lua source and manifest from `mod/` with this README, its screenshots and the license.
+The installable archive is written to `dist/big-beagle-0.2.0.zip`. The builder packages the Lua source and manifest from `mod/` with this README, its screenshots and the license.
 
 For tests, install the pinned LuaJIT binding in a virtual environment and run the suite against the built ZIP.
 
@@ -77,8 +93,8 @@ The tests run the packaged entry point against a mock Godot bridge. They cover d
 Update the version in `mod/mod.jsonc`, the startup message in `mod/lib/ui.lua` and the version examples above. Commit and push the changes. Once tests pass, push a matching tag.
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 The release workflow checks the tag against the manifest, rebuilds the ZIP, runs the tests and attaches the tested ZIP to a GitHub release.

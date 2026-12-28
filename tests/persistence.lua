@@ -3,7 +3,7 @@ exitHook()
 fleet=arr(host("BB0",42,0))
 on_save_import(later)
 on_game_state_ready()
-assert(snapshot().bb_history_v1==later.bb_history_v1)
+assert(snapshot().bb_history_v2==later.bb_history_v2)
 advance(160)
 local target=s.byID.D42
 assert(s.programs and s.manual==16 and not s.grouped and s.bin==2 and s.horizon==2)
@@ -32,14 +32,14 @@ fleet=arr(host("BB0",44,0),host("BB0",45,0))
 on_save_import(first)
 advance(60)
 assert(chart(s.byID.D44,BW).peak==0 and chart(s.byID.D45,BW).peak==0)
-assert(not snapshot().bb_history_v1:find("BB0"))
+assert(not snapshot().bb_history_v2:find("BB0"))
 local invalid=blank()
 invalid.bb_settings_v1="1,8,14,3,1,7,All,2,0,x,1,1"
-invalid.bb_history_v1="bogus\nD3:BB0R5\tBandwidth %\t4752\tnope\n"
+invalid.bb_history_v2="bogus\nD3:BB0R5\tBandwidth %\t4752\tnope\n"
 fleet=arr(host("BB0",46,0))
 on_save_import(invalid)
 advance(60)
-invalid.bb_history_v1=string.rep("a",config.saveBytes)
+invalid.bb_history_v2=string.rep("a",config.saveBytes)
 on_save_import(invalid)
 advance(60)
 assert(not s.pendingHistory)
@@ -62,6 +62,12 @@ on_game_state_ready()
 advance(350)
 assert(#s.targets==107)
 for _,t in ipairs(s.targets) do
+    t.tags,t.names,t.series,t.saved,t.coverage={},{},{},nil,nil
+    for age=config.saveFleetSlots-1,config.saveSlots+9,-1 do
+        local put=writer(t,s.slot-age,{})
+        put(BW,age==1500 and 137 or 50)
+        put("dns [1] output %",age==900 and 110 or 33)
+    end
     for age=config.saveSlots+8,0,-1 do
         local put=writer(t,s.slot-age,{})
         put(BW,100/(age+1))
@@ -70,14 +76,16 @@ for _,t in ipairs(s.targets) do
         put("dns [1] output %",100/(age+1))
     end
 end
+-- The fixture generates a week in one callback, bypassing normal incremental GC.
+collectgarbage("collect")
 local start=timer_ms()
-s.manual=8
+s.manual,s.bin,s.horizon=8,6,5
 local full=snapshot()
 local elapsed=timer_ms()-start
-assert(#full.bb_history_v1>10000 and #full.bb_history_v1<=config.saveBytes)
+assert(#full.bb_history_v2>10000 and #full.bb_history_v2<=config.saveBytes)
 local orig=config.saveBytes
 config.saveBytes=4096
-assert(#snapshot().bb_history_v1<=4096)
+assert(#snapshot().bb_history_v2<=4096)
 config.saveBytes=orig
 exitHook()
 start=timer_ms()
@@ -88,16 +96,23 @@ local maxTick=0
 for i=1,650 do
     start=timer_ms()
     advance(1)
-    if i==150 then assert(ui.ready and s.pendingHistory and s.pageSize==8) end
+    if i==70 then assert(s.pendingHistory) end
+    if i==150 then assert(ui.ready and s.pageSize==8) end
     maxTick=math.max(maxTick,timer_ms()-start)
 end
 assert(ui.ready and not s.pendingHistory and #s.targets==107 and chart(s.byID.D101,BW).n==config.saveSlots)
 assert(chart(s.byID.D206,BW).n==config.saveSlots)
+for _,t in ipairs(s.targets) do
+    local peak,fullCount,observed=recent(t,BW)
+    assert(peak==137 and fullCount==2 and observed==2016)
+    local output,limit,seen=recent(t,"dns [1] output %")
+    assert(output==110 and limit==2 and seen==2016)
+end
 assert(not s.world and not s.linkList and not s.deviceList)
 for _,msg in ipairs(logs) do
     assert(not msg:find("UI callback:") and not msg:find("stopped:") and not msg:find("save .* failed:"),msg)
 end
-report(#full.bb_history_v1,elapsed,import,maxTick)
+report(#full.bb_history_v2,elapsed,import,maxTick)
 exitHook()
 state.connect=function() return 1 end
 on_game_state_ready()

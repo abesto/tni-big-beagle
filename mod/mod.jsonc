@@ -1,17 +1,22 @@
 {
   "id": "big-beagle",
   "name": "Big Beagle",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "authors": [
     "abesto"
   ],
   "description": [
     "[font_size=22]Find the bottleneck in your tower.[/font_size]",
     "Open Big Beagle on the primary MobileOS computer to find links that keep hitting capacity, spot programs hitting their output limits and see when traffic peaked.",
+    "",
     "[b]Network[/b] shows how many traversals each router, switch, server or link uses per tick. Sort by current use, peak use or the number of five-minute slots that hit capacity. Choose a range from one hour to one week.",
+    "",
     "[b]Programs[/b] groups programs by host. Open a server to see load where available, then output utilization. Switch to a flat list to rank individual programs.",
+    "",
     "[b]History[/b] shows 4, 8 or 24 hours of in-game activity. Pin a device to compare the same metric on another device. Hover over a bar for the time and peak.",
-    "Your save keeps your settings and up to four hours of selected history. At higher game speeds, charts may have gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
+    "",
+    "Your save keeps your settings, up to 24 in-game hours of charts and up to a week of Peak and Full readings. Faster game speeds can leave gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
+    "",
     "Requires LuaJIT Support. Back up your save before enabling this early release."
   ],
   "links": {

@@ -49,10 +49,15 @@ local function coverage(t,key)
     return h.full,h.n
 end
 
+local codec=require("lib.codec")
 local function saveKey(k)
-    if #k>100 or k:find("%c") then return false end
-    return k==BW or k=="Traversals / tick" or k=="Capacity / tick" or k=="Wasted / tick"
-        or k:sub(-8)=="output %" or k:match(" produced_last_tick$") or k:match(" process_load$")
+    return #k>0 and #k<=180 and not k:find("%c")
+end
+local function fleetKey(k)
+    return k==BW or k:sub(-8)=="output %"
+end
+local function lifetime(k)
+    return fleetKey(k) and math.max(config.saveFleetSlots,config.saveSlots) or config.saveSlots
 end
 local function remember(t,k,slot,v)
     if not t.identity or not saveKey(k) then return end
@@ -62,7 +67,7 @@ local function remember(t,k,slot,v)
     if not a then
         if #saved>=config.saveSeries then
             for i,old in ipairs(saved) do
-                if old.last<=slot-config.saveSlots then
+                if old.last<=slot-lifetime(old.key) then
                     saved[old.key]=nil
                     table.remove(saved,i)
                     break
@@ -70,26 +75,32 @@ local function remember(t,k,slot,v)
             end
             if #saved>=config.saveSeries then return end
         end
-        a={key=k,values={}}
+        a={key=k,data="",count=0}
         saved[k]=a
         saved[#saved+1]=a
     end
-    local gap=a.last and slot-a.last or config.saveSlots
-    local values=a.values
-    if gap>=config.saveSlots or gap<0 then
-        values={}
-        a.values=values
+    local width=config.saveSlots
+    local gap=a.last and slot-a.last or width
+    if gap>=width or gap<0 then
+        a.data,a.count="",0
     elseif gap==0 then
-        values[#values]=nil
+        a.data=a.data:sub(1,-1-a.tail)
+        a.count=a.count-1
     else
-        for i=1,gap-1 do values[#values+1]="" end
-        while #values>=config.saveSlots do table.remove(values,1) end
+        -- Trim whole tokens so the save callback only concatenates ready strings.
+        local start=1
+        for i=1,a.count+gap-width do
+            if a.data:byte(start)==126 then start=a.data:find(";",start,true) end
+            start=start+1
+        end
+        a.data=a.data:sub(start)..string.rep(" ",gap-1)
+        a.count=math.min(width-1,a.count+gap-1)
     end
-    values[#values+1]=string.format("%.17g",v)
-    a.last=slot
+    local token=codec.token(v)
+    a.data,a.count,a.tail,a.last=a.data..token,a.count+1,#token,slot
 end
 
-local function writer(t,slot,row,minute)
+local function writer(t,slot,row,minute,chartOnly)
     local slotIndex=wrap(slot,KEEP)
     -- Each slot holds maxima. A separate latest row drives the live readout.
     if t.tags[slotIndex]~=slot then
@@ -106,7 +117,7 @@ local function writer(t,slot,row,minute)
             t.names[#t.names+1]=k
             if s.mode=="metrics" and s.target==t then s.refresh=true end
         end
-        if k==BW or k:sub(-8)=="output %" then observe(t,k,slot,v) end
+        if not chartOnly and fleetKey(k) then observe(t,k,slot,v) end
         t.lastSeen=t.lastSeen or {}
         t.lastSeen[k]=minute or slot*5
         row[k]=v
@@ -162,9 +173,12 @@ end
 
 return {
     observe=observe,
+    remember=remember,
     coverage=coverage,
     writer=writer,
     saveKey=saveKey,
+    lifetime=lifetime,
+    fleetKey=fleetKey,
     chart=chart,
     value=value,
     recent=recent,

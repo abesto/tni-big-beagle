@@ -6,7 +6,7 @@ end
 local function snapshot()
     local data=blank()
     on_save_export(data)
-    assert(type(data.bb_settings_v1)=="string" and #data.bb_history_v1<=config.saveBytes)
+    assert(type(data.bb_settings_v1)=="string" and #data.bb_history_v2<=config.saveBytes)
     return data
 end
 local function clock(m)
@@ -38,4 +38,4 @@ clock(735)
 c.nbw_used_last_tick=12
 advance(18)
 local later=snapshot()
-assert(first.bb_history_v1~=later.bb_history_v1)
+assert(first.bb_history_v2~=later.bb_history_v2)

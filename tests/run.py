@@ -18,6 +18,7 @@ CASES = {
     "midnight": "dashboard_setup",
     "disappearing_device": "dashboard_setup",
     "persistence": "persistence_setup",
+    "retention": "persistence_setup",
     "save_limits": "persistence_setup",
 }
 
