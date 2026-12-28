@@ -8,7 +8,7 @@ ui.toFleet.press()
 local other=s.byID.L10
 choose(other)
 render()
-assert(s.pin==dev and ui.cards[1].key==BW)
+assert(s.pin==dev and ui.cards[1].key=="Traversals / tick")
 writer(other,s.slot,other.now)(rx,23)
 render()
 assert(ui.cards[1].key==rx and ui.refPlot.tx.box.visible)

@@ -80,7 +80,7 @@ render()
 assert(s.key==rx and ui.cards[1].key==rx and ui.refPlot.tx.box.visible)
 first(BW,20)
 render()
-assert(ui.cards[1].key==rx and ui.cards[2].key==BW)
+assert(ui.cards[1].key==rx and ui.cards[2].key~=BW)
 ui.toFleet.press()
 s.key=tx
 choose(dev)

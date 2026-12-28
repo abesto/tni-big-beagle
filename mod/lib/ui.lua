@@ -24,6 +24,7 @@ local recent=history.recent
 local value=history.value
 local sampling=require("lib.sampling")
 local scan=sampling.scan
+local TR,CAP,CPU,MEM="Traversals / tick","Capacity / tick","CPU allocation %","Memory %"
 local function portName(key)
     return key:match("^(.-) [rt]x / min$")
 end
@@ -35,7 +36,7 @@ local function availableMetric(t,key)
         local other=port..(key:match(" rx / min$") and " tx / min" or " rx / min")
         if t.series[other] then return other end
     end
-    return t.series[BW] and BW or t.names[1] or BW
+    return t.series[TR] and TR or t.series[BW] and BW or t.names[1] or TR
 end
 local function choose(t)
     if not t or s.byID[t.key]~=t then return end
@@ -47,7 +48,6 @@ local function choose(t)
     s.dirty=true
 end
 local stamp=sampling.stamp
-local TR,CAP,CPU,MEM="Traversals / tick","Capacity / tick","CPU allocation %","Memory %"
 local PEAK="Peak"
 -- Column order is part of the v1 save format.
 local columns={
@@ -681,10 +681,6 @@ local function programMetric(p)
     if series[p.outKey] then return p.outKey end
 end
 
-local function defaultMetric(t)
-    return (t.kind=="Servers" or t.kind=="Switches") and TR or BW
-end
-
 local function rankedPrograms(t)
     if t.rankedPrograms then return t.rankedPrograms end
     local list={}
@@ -717,12 +713,7 @@ local function chartOrder(t,key)
         end
     end
     add(key)
-    if defaultMetric(t)==TR then
-        if key~=BW then add(TR) end
-    else
-        add(BW)
-        add(TR)
-    end
+    if key~=BW then add(TR) end
     if t.kind=="Servers" then
         for _,p in ipairs(t.rankedPrograms) do add(programMetric(p)) end
     end
@@ -1433,14 +1424,14 @@ local function mount(screen)
                 s.key=item
                 choose(s.target)
             elseif s.programs and item.heading then
-                s.key=defaultMetric(item.host)
+                s.key=TR
                 choose(item.host)
             elseif s.programs then
                 local host=item.host
-                s.key=programMetric(item) or BW
+                s.key=programMetric(item) or TR
                 choose(host)
             else
-                if not s.pin then s.key=defaultMetric(item) end
+                if not s.pin then s.key=TR end
                 choose(item)
             end
             ui.detailScroll.scroll_vertical=0
