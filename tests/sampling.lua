@@ -65,3 +65,27 @@ for _,t in ipairs(s.targets) do
     assert(t.detailSlot and t.detailSlot>s.slot-60)
     if t.kind=="Servers" then assert(t.detailSlot>=s.slot-1) end
 end
+
+-- With spare callbacks, pace the worker without leaving holes in fleet coverage.
+state.time_mult=2
+for step=1,6 do
+    state.game_time_str=string.format("17:%02d",5+step*5)
+    advance(60)
+    if step>=3 then
+        assert(s.pace>=2 and s.fast)
+        for _,t in ipairs(s.targets) do
+            assert(t.slot==s.slot,t.key)
+            if t.kind=="Servers" then
+                assert(t.detailSlot==s.slot and t.now["dns [1] output %"]==75)
+            end
+        end
+    end
+end
+s.pin=dev
+sample(dev,s.slot)
+assert(dev.now["Device cpu_load"]==7)
+s.pin=nil
+sample(dev,s.slot+1)
+assert(dev.now["Device cpu_load"]==nil and dev.now["dns [1] output %"]==75)
+sample(dev,s.slot+4)
+assert(dev.now["Device cpu_load"]==7)

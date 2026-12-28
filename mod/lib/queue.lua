@@ -10,6 +10,7 @@ local function resetWorker()
     s.stride,s.cool,s.pressure,s.nextSweep,s.nextDetail=1,0,0,0,0
     s.deepCost,s.cursor,s.backgroundAt=0,0,0
     s.sweepSlot,s.fast=nil,false
+    s.pace,s.pollAt=1,0
     s.serial=0
 end
 local function enqueue(key,kind,target)
@@ -83,14 +84,14 @@ local function worker(reserve,handlers)
     local deep=false
     s.oldestAge=0
     for _,job in ipairs(s.jobs) do s.oldestAge=math.max(s.oldestAge,s.tick-job.born) end
-    local overdue=#s.jobs>12 and s.oldestAge>=24
+    local overdue=#s.jobs>12 and s.oldestAge>=24*s.pace
     for _=1,config.jobsPerTick do
         if deep and not s.pending.scan and not s.pending.sweep then break end
         local job=take(SOFT-reserve-s.reads,deep)
         if not job then break end
         if job.kind=="sweep" then
             handlers.sweep()
-            s.nextSweep=s.tick+s.stride
+            s.nextSweep=s.tick+s.stride*s.pace
         elseif job.kind=="scan" then
             handlers.inventory()
         else

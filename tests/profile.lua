@@ -9,36 +9,59 @@ local function simulate()
     on_game_state_ready()
     advance(200)
     local gc=collectgarbage
-    local gcTime,collections,steps=0,0,0
+    local gcTime=0
     collectgarbage=function(op,n)
         if op=="collect" or op=="step" then
             local before=timer_ms()
             local done=gc(op,n)
             gcTime=gcTime+timer_ms()-before
-            if op=="collect" then collections=collections+1 else steps=steps+1 end
             return done
         end
         return gc(op,n)
     end
-    local minutes=0
-    local function measure(name)
-        collections,steps,gcTime=0,0,0
-        local start=timer_ms()
-        for i=1,600 do
-            if i%4==0 then minutes=minutes+1 end
-            state.game_time_str=string.format("%02d:%02d",12+math.floor(minutes/60),minutes%60)
-            timer.time_left=1-(i%31)/31
-            advance(1)
-        end
-        printResult(name, timer_ms()-start, gcTime,collections,steps,gc("count"))
+    local minutes,reads=0,0
+    local worker=queue.worker
+    queue.worker=function(...)
+        worker(...)
+        reads=reads+s.reads
     end
-    measure("active closed")
+    local function measure(name,speed)
+        state.time_mult=speed
+        local ticks=80/speed
+        local network,servers=0,0
+        local slots=math.ceil(600/ticks)
+        local function runSlot()
+            minutes=minutes+5
+            state.n_days=16+math.floor((720+minutes)/1440)
+            for i=1,ticks do
+                local m=minutes+math.floor((i-1)*5/ticks)
+                state.game_time_str=string.format("%02d:%02d",(12+math.floor(m/60))%24,m%60)
+                timer.time_left=1-(s.tick%31)/31
+                advance(1)
+            end
+        end
+        for i=1,3 do runSlot() end
+        gcTime,reads=0,0
+        local start=timer_ms()
+        for i=1,slots do
+            runSlot()
+            for _,t in ipairs(s.targets) do
+                if t.slot==s.slot then network=network+1 end
+                if t.kind=="Servers" and t.detailSlot==s.slot and t.now["dns [1] output %"] then
+                    servers=servers+1
+                end
+            end
+        end
+        printResult(name.." "..speed.."x",timer_ms()-start,gcTime,reads,slots*ticks,
+            network/(107*slots),servers/(12*slots))
+    end
+    for _,speed in ipairs({1,2,4}) do measure("closed",speed) end
     ui.launch.press()
     advance(30)
-    measure("active open")
+    for _,speed in ipairs({1,2,4}) do measure("fleet",speed) end
     s.paused=true
-    measure("paused open")
+    measure("paused open",4)
     ui.quit.press()
-    measure("paused closed")
+    measure("paused closed",4)
 end
 simulate()

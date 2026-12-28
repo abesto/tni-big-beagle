@@ -286,17 +286,29 @@ local function switchFleet(programs)
     s.filter,s.sort,s.desc=state.filter,state.sort,state.desc
     browse("fleet")
 end
+local function barTime(i)
+    if ui.timeSlot~=s.slot or ui.timeBin~=s.bin then
+        ui.times,ui.timeSlot,ui.timeBin={},s.slot,s.bin
+    end
+    if not ui.times[i] or i==W then
+        local minute=(s.slot-(W-i)*s.bin)*5
+        ui.times[i]=stamp(minute-(s.bin-1)*5).." - "..stamp(math.min(s.minute,minute+4))
+    end
+    return ui.times[i]
+end
 local function paint(plot,data,scale,key)
+    local help=tip(key)
     for i,bar in ipairs(plot.bars) do
         local v=data.bins[i]
         if plot.last[i]~=v or (v and (plot.key~=key or scale~=plot.scale or plot.slot~=s.slot or plot.bin~=s.bin
             or (i==W and plot.minute~=s.minute))) then
             if (plot.last[i]==nil)~=(v==nil) then bar.visible=v~=nil end
             if v then
-                bar.anchor_top=1-math.min(1,math.max(0,v/scale))
-                bar.offset_top=v==0 and -1 or 0
-                local minute=(s.slot-(W-i)*s.bin)*5
-                bar.tooltip_text=stamp(minute-(s.bin-1)*5).." - "..stamp(math.min(s.minute,minute+4)).."   "..fmt(v).."\n"..tip(key)
+                if plot.last[i]~=v or scale~=plot.scale then
+                    bar.anchor_top=1-math.min(1,math.max(0,v/scale))
+                    bar.offset_top=v==0 and -1 or 0
+                end
+                bar.tooltip_text=barTime(i).."   "..fmt(v).."\n"..help
             end
             plot.last[i]=v
         end
@@ -603,7 +615,7 @@ local function renderCards(t,key)
 end
 local function diagnostics()
     local state=s.paused and "Paused" or s.pendingHistory and "Restoring" or s.scan and "Scanning" or s.waiting and "Waiting for devices" or "Ready"
-    local interval=s.fast and "By slot" or "1/"..s.stride
+    local interval=s.fast and "By slot" or "1/"..(s.stride*s.pace)
     local inventory=state.."  |  "..#s.targets.." targets  |  Sweep "..interval
     local queue=#s.jobs.." queued  |  oldest "..(s.oldestAge or 0).." ticks  |  "..(s.workerReads or 0).."/"..config.SOFT.." reads"
     setText(ui.statusButton,s.paused and "Paused" or s.stride>1 and "1/"..s.stride or "Status")
@@ -615,7 +627,7 @@ local function diagnostics()
         setText(ui.status,inventory.."\n"..queue)
     end
 end
-local function render()
+local function render(measured)
     if not ui.ready or not ui.open then return end
     s.dirty=false
     local t=s.target
@@ -628,7 +640,11 @@ local function render()
     ui.scan.text=s.scan and "Scanning" or "Scan"
     ui.back.visible=metrics
     ui.filters.visible=not detail and not metrics and not s.programs
-    if not detail then layout() renderTable(metrics,t) return end
+    if not detail then
+        if not measured then layout() end
+        renderTable(metrics,t)
+        return
+    end
     local ref=s.pin
     ui.device.text=t.short
     hint(ui.device,t.title..(t.capped and "\nSeries limit reached" or ""))

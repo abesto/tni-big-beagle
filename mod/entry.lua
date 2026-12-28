@@ -37,7 +37,12 @@ local function attach()
     s.hooked=result==0
     log("world exit hook "..tostring(result))
 end
-local function tick()
+local function tick(poll)
+    if not poll and s.hooked and ui.ready and s.tick%10~=0 and not ui.restoreScroll then
+        if s.tick%3==0 then display.syncApp() end
+        if ui.open and not ui.hidden then display.flushColors() end
+        return
+    end
     s.reads=0
     s.deviceList,s.linkList=nil,nil
     s.world=call(ModApiV1,"get_game_world")
@@ -56,7 +61,7 @@ local function tick()
         return
     end
     if now~=s.minute then
-        s.dirty=true
+        if s.mode=="chart" or math.floor(now/5)~=s.slot then s.dirty=true end
         if s.minute and now<s.minute then
             s.byID,s.targets,s.scan,s.pendingHistory={},{},nil,nil
             resetWorker()
@@ -72,10 +77,11 @@ local function tick()
     local visible=ui.ready and ui.open and not ui.hidden
     local drawing=visible and s.tick%10==0 and s.dirty
     local tinting=visible and ui.colorQ[ui.colorAt]~=nil
-    if not s.paused then
+    if poll then
         queue.worker((drawing or ui.job and not ui.ready) and 135 or (tinting and 30 or 0),sampling)
+        s.workerReads=s.reads
+        s.pollAt=s.tick+(s.pending.sweep and 1 or s.pace)
     end
-    s.workerReads=s.reads
     if s.target and s.byID[s.target.key]~=s.target then
         display.backToFleet()
         display.render()
@@ -102,7 +108,7 @@ local function tick()
         if s.mode~="chart" and s.query~=ui.search.text then
             s.query,s.page,s.refresh,s.dirty=ui.search.text,1,true,true
         end
-        if s.dirty then display.render() else display.diagnostics() end
+        if s.dirty then display.render(true) else display.diagnostics() end
     end
     if ui.ready and s.tick%3==0 then display.syncApp() end
     if visible then
@@ -135,9 +141,14 @@ function on_game_tick(delta)
     if not s.active then return end
     s.tick=s.tick+1
     -- The exit hook still runs while paused. Check for a rebuilt desktop once per 60 ticks.
-    if s.paused and s.hooked and ui.ready and not ui.open and s.tick%60~=0 then return end
+    local poll=not s.paused and (s.scan or s.tick>=s.pollAt)
+    if not poll and s.hooked and ui.ready and s.tick%60~=0 then
+        if not ui.open then return end
+        if s.tick%10~=0 and s.tick%3~=0 and not ui.restoreScroll
+            and (ui.hidden or not ui.colorQ[ui.colorAt]) then return end
+    end
     stopGC()
-    local ok,err=pcall(tick)
+    local ok,err=pcall(tick,poll)
     s.deviceList,s.linkList,s.world=nil,nil,nil
     if not ok then
         log("stopped: "..tostring(err))

@@ -97,6 +97,19 @@ local function inventory()
     if scan.pos<n then return end
     if not scan.links then scan.links,scan.pos=true,0 return end
     if persistence.restoring(scan) then return end
+    -- Spread servers across batches since each one needs a separate program read.
+    local servers,others={},{}
+    for _,t in ipairs(scan.items) do
+        local list=t.kind=="Servers" and servers or others
+        list[#list+1]=t
+    end
+    local order={}
+    for i,t in ipairs(servers) do order[1+math.floor((i-1)*#scan.items/#servers)]=t end
+    local j=1
+    for i=1,#scan.items do
+        if not order[i] then order[i],j=others[j],j+1 end
+    end
+    s.order,s.serverCount,s.pace=order,#servers,1
     s.inventoryVersion=(s.inventoryVersion or 0)+1
     s.targets,s.byID,s.scan,s.pos=scan.items,scan.byID,nil,0
     if s.pin and s.byID[s.pin.key]~=s.pin then s.pin=nil end
@@ -131,8 +144,8 @@ local function network(t,slot,o,c)
     if not o then return end
     local row={}
     local put=writer(t,slot,row,s.minute)
-    local used,cap=get(c,"nbw_used_last_tick"),get(c,"installed_nbw")
-    if t.link then cap=get(o,"installed_nbw") or cap end
+    local used=get(c,"nbw_used_last_tick")
+    local cap=t.link and get(o,"installed_nbw") or get(c,"installed_nbw")
     if num(used) and num(cap) and cap>0 then put(BW,100*used/cap) end
     put("Traversals / tick",used)
     put("Capacity / tick",cap)
@@ -141,80 +154,7 @@ local function network(t,slot,o,c)
     if t==s.target or t==s.pin or s.mode=="fleet" then s.dirty=true end
 end
 
-local function sample(t,slot)
-    local o,c=resolve(t)
-    if not o then return end
-    local row={}
-    local put=writer(t,slot,row,s.minute)
-    local function extra(o,prefix,kind,index)
-        if not o then return end
-        if not s.fields[kind] and not s.pending["inspect:"..kind] then
-            enqueue("inspect:"..kind,"inspect",{host=t,index=index,kind=kind,pos=0,names={}})
-        end
-        for _,k in ipairs(s.fields[kind] or {}) do
-            if s.reads>=SOFT-12 then break end
-            if k~="cpu_load" and k~="nbw_used_last_tick" and k~="nbw_wasted_last_tick"
-                and k~="current_load" then put(prefix..k,get(o,k)) end
-        end
-    end
-    if t.link then
-        put("Link average ratio",get(o,"average_load_ratio"))
-        put("Link peak ratio",get(o,"peak_load_ratio"))
-        put("Link day high",get(o,"highest_nbw_for_day"))
-        put("Link average / tick",get(o,"average_bw_per_tick"))
-    end
-    put("Device current_load",get(c,"current_load"))
-    local cpu,total=get(c,"cpu_load"),get(c,"total_cpu_capacity")
-    put("Device cpu_load",cpu)
-    put("Device total_cpu_capacity",total)
-    if num(cpu) and num(total) and total>0 then put("CPU allocation %",100*cpu/total) end
-    local mem,ram=get(c,"used_memory"),get(c,"total_mem_capacity")
-    put("Memory used",mem)
-    put("Memory capacity",ram)
-    if num(mem) and num(ram) and ram>0 then put("Memory %",100*mem/ram) end
-    extra(c,"Device ","controller")
-    local prgs=get(c,"running_programs")
-    local programCount=count(prgs)
-    if prgs then put("Running programs",programCount) end
-    local programs=t.programs or {}
-    local seen={}
-    local length=math.min(config.maxPrograms,programCount)
-    for i=0,length-1 do
-        local p=at(prgs,i)
-        local release=tostring(get(p,"release_name") or "Program")
-        seen[release]=(seen[release] or 0)+1
-        local prefix=release.." ["..seen[release].."] "
-        put(prefix.."cpu_load",get(p,"cpu_load"))
-        extra(p,prefix,release,i)
-        local outKey=prefix.."produced_last_tick"
-        local utilKey=prefix.."output %"
-        local output=row[outKey]
-        local prog=programs[i+1]
-        if not prog or prog.outKey~=outKey or prog.address~=t.address then
-            local name=release..(seen[release]>1 and (" #"..seen[release]) or "")
-            prog={name=name,host=t,address=t.address,kind=t.kind,short=name.."  "..t.address,
-                title=name.." on "..t.title,outKey=outKey,utilKey=utilKey,loadKey=prefix.."process_load"}
-            programs[i+1]=prog
-            if s.programs then s.refresh=true end
-        end
-        if num(row[prog.loadKey]) and not prog.hasLoad then
-            prog.hasLoad=true
-            if s.programs then s.refresh=true end
-        end
-        if num(output) then
-            local rate=get(p,"produce_factor")
-            local traffic=get(p,"require_user_traffic")
-            prog.rate=not traffic and num(rate) and rate>0 and rate or nil
-            if prog.rate then put(utilKey,100*output/prog.rate) end
-            if not prog.hasOutput then
-                prog.hasOutput=true
-                if s.programs then s.refresh=true end
-            end
-        end
-    end
-    if #programs>length and s.programs then s.refresh=true end
-    for i=#programs,length+1,-1 do programs[i]=nil end
-    t.programs=programs
+local function peripherals(t,c,put)
     local stack=get(c,"use_stack")
     local tags=keys(stack)
     local tagCount=count(tags)
@@ -252,7 +192,97 @@ local function sample(t,slot)
             end
         end
     end
-    t.capped=t.capped or totalPorts>config.maxPorts or tagCount>config.maxTags or programCount>config.maxPrograms
+    t.capped=t.capped or totalPorts>config.maxPorts or tagCount>config.maxTags
+end
+
+local function sample(t,slot)
+    local o,c=resolve(t)
+    if not o then return end
+    -- A pending detail job blocks the sweep, even if the slot changes in the queue.
+    if t.slot~=slot then network(t,slot,o,c) end
+    local row={}
+    local put=writer(t,slot,row,s.minute)
+    -- Prioritize producer readings when a full fleet barely fits in one slot.
+    local programsOnly=s.fast and t.kind=="Servers" and t~=s.target and t~=s.pin
+        and t.fullSlot and slot-t.fullSlot<4
+    local function extra(o,prefix,kind,index)
+        if not o then return end
+        if not s.fields[kind] and not s.pending["inspect:"..kind] then
+            enqueue("inspect:"..kind,"inspect",{host=t,index=index,kind=kind,pos=0,names={}})
+        end
+        for _,k in ipairs(s.fields[kind] or {}) do
+            if s.reads>=SOFT-12 then break end
+            if programsOnly then
+                if k=="produced_last_tick" or k=="process_load" then put(prefix..k,get(o,k)) end
+            elseif k~="cpu_load" and k~="nbw_used_last_tick" and k~="nbw_wasted_last_tick"
+                and k~="current_load" then put(prefix..k,get(o,k)) end
+        end
+    end
+    if not programsOnly then
+        if t.link then
+            put("Link average ratio",get(o,"average_load_ratio"))
+            put("Link peak ratio",get(o,"peak_load_ratio"))
+            put("Link day high",get(o,"highest_nbw_for_day"))
+            put("Link average / tick",get(o,"average_bw_per_tick"))
+        end
+        put("Device current_load",get(c,"current_load"))
+        local cpu,total=get(c,"cpu_load"),get(c,"total_cpu_capacity")
+        put("Device cpu_load",cpu)
+        put("Device total_cpu_capacity",total)
+        if num(cpu) and num(total) and total>0 then put("CPU allocation %",100*cpu/total) end
+        local mem,ram=get(c,"used_memory"),get(c,"total_mem_capacity")
+        put("Memory used",mem)
+        put("Memory capacity",ram)
+        if num(mem) and num(ram) and ram>0 then put("Memory %",100*mem/ram) end
+        extra(c,"Device ","controller")
+    end
+    local prgs=get(c,"running_programs")
+    local programCount=count(prgs)
+    if prgs then put("Running programs",programCount) end
+    local programs=t.programs or {}
+    local seen={}
+    local length=math.min(config.maxPrograms,programCount)
+    for i=0,length-1 do
+        local p=at(prgs,i)
+        local release=tostring(get(p,"release_name") or "Program")
+        seen[release]=(seen[release] or 0)+1
+        local prefix=release.." ["..seen[release].."] "
+        if not programsOnly then put(prefix.."cpu_load",get(p,"cpu_load")) end
+        extra(p,prefix,release,i)
+        local outKey=prefix.."produced_last_tick"
+        local utilKey=prefix.."output %"
+        local output=row[outKey]
+        local prog=programs[i+1]
+        if not prog or prog.outKey~=outKey or prog.address~=t.address then
+            local name=release..(seen[release]>1 and (" #"..seen[release]) or "")
+            prog={name=name,host=t,address=t.address,kind=t.kind,short=name.."  "..t.address,
+                title=name.." on "..t.title,outKey=outKey,utilKey=utilKey,loadKey=prefix.."process_load"}
+            programs[i+1]=prog
+            if s.programs then s.refresh=true end
+        end
+        if num(row[prog.loadKey]) and not prog.hasLoad then
+            prog.hasLoad=true
+            if s.programs then s.refresh=true end
+        end
+        if num(output) then
+            local rate=get(p,"produce_factor")
+            local traffic=get(p,"require_user_traffic")
+            prog.rate=not traffic and num(rate) and rate>0 and rate or nil
+            if prog.rate then put(utilKey,100*output/prog.rate) end
+            if not prog.hasOutput then
+                prog.hasOutput=true
+                if s.programs then s.refresh=true end
+            end
+        end
+    end
+    if #programs>length and s.programs then s.refresh=true end
+    for i=#programs,length+1,-1 do programs[i]=nil end
+    t.programs=programs
+    t.capped=t.capped or programCount>config.maxPrograms
+    if not programsOnly then
+        peripherals(t,c,put)
+        t.fullSlot=slot
+    end
     t.now,t.detailSlot=row,slot
     if t==s.target or t==s.pin or s.programs then s.dirty=true end
 end
@@ -263,12 +293,22 @@ local function sweep()
     local n=#s.targets
     if n==0 then return end
     if s.sweepSlot~=s.slot then
-        s.fast=s.sweepSlot and s.slot>s.sweepSlot and s.tick-s.slotStart<n or false
+        local elapsed=s.sweepSlot and s.slot==s.sweepSlot+1 and s.tick-s.slotStart
+        local speed=get(s.world,"time_mult")
+        local limit=num(speed) and speed>=1 and math.min(4,math.floor(speed)+1) or 1
+        -- Leave room for a whole sweep plus redraws and one detail job per server.
+        local needed=math.max(math.ceil(n/config.sweepBatch),s.serverCount)+2
+        s.pace=elapsed and math.max(1,math.min(limit,math.floor(elapsed/needed))) or 1
+        s.fast=elapsed and elapsed<n*s.pace or false
+        if elapsed and (not s.loggedSpeed or speed~=s.lastSpeed) then
+            log("speed="..tostring(speed).." ticks/slot="..tostring(elapsed).." poll interval="..s.pace)
+            s.loggedSpeed,s.lastSpeed=true,speed
+        end
         s.sweepSlot,s.slotStart=s.slot,s.tick
     end
     for i=1,math.min(n,config.sweepBatch) do
         s.pos=s.pos%n+1
-        local t=s.targets[s.pos]
+        local t=s.order[s.pos]
         local foreground=t==s.target or t==s.pin
         if not s.deviceJobs[t.key] and (not s.fast or foreground or t.slot~=s.slot) then
             local o,c=resolve(t)
@@ -290,7 +330,7 @@ local function sweep()
         local t=s.targets[s.cursor]
         if t.slot and t.detailSlot~=s.slot and t.kind~="Servers" and not s.deviceJobs[t.key] then
             enqueue("detail:"..t.key,"detail",t)
-            s.backgroundAt=s.tick+4
+            s.backgroundAt=s.tick+(s.fast and 8 or 4)
             break
         end
     end
