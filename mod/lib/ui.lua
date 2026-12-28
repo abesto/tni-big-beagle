@@ -299,9 +299,27 @@ local function barTime(i)
     end
     return ui.times[i]
 end
+-- Live readings can change without raising a five-minute peak. Cache just
+-- the visible plots, including the pinned comparison.
+local function plotData(plot,t,key)
+    local series=t.series[key]
+    local revision=series and series.revision
+    if plot.series~=series or plot.revision~=revision or plot.slot~=s.slot or plot.bin~=s.bin or plot.key~=key then
+        plot.data=chart(t,key)
+        plot.series,plot.revision=series,revision
+    end
+    return plot.data
+end
 local function paint(plot,data,scale,key)
     local help=tip(key)
-    for i,bar in ipairs(plot.bars) do
+    local first=1
+    if plot.painted==data and plot.scale==scale then
+        if plot.minute==s.minute then return end
+        first=W
+    end
+    plot.painted=data
+    for i=first,#plot.bars do
+        local bar=plot.bars[i]
         local v=data.bins[i]
         if plot.last[i]~=v or (v and (plot.key~=key or scale~=plot.scale or plot.slot~=s.slot or plot.bin~=s.bin
             or (i==W and plot.minute~=s.minute))) then
@@ -318,6 +336,9 @@ local function paint(plot,data,scale,key)
     end
     plot.key,plot.minute=key,s.minute
     plot.scale,plot.slot,plot.bin=scale,s.slot,s.bin
+end
+local function visible(node,on)
+    if ui.visibility[node]~=on then node.visible=on ui.visibility[node]=on end
 end
 local function setText(node,v)
     if ui.text[node]~=v then node.text=v ui.text[node]=v end
@@ -440,16 +461,17 @@ end
 local function renderTable(metrics,t)
     if s.refresh then rebuild() end
     local start=(s.page-1)*s.pageSize
-    ui.info.text=metrics and t.title or s.programs and (#s.list.." / "..s.total.."   "..s.filter..(s.loadColumn and "   |   Program load" or "   |   Output / nominal per tick")) or (#s.list.." / "..#s.targets.."   "..s.filter..
+    local info=metrics and t.title or s.programs and (#s.list.." / "..s.total.."   "..s.filter..(s.loadColumn and "   |   Program load" or "   |   Output / nominal per tick")) or (#s.list.." / "..#s.targets.."   "..s.filter..
         (ui.mask[5] and "   |   Full = saturated / observed" or "   |   Click a heading to sort"))
-    ui.horizon.visible=not metrics and ui.mask[4]
+    visible(ui.horizon,not metrics and ui.mask[4])
     setText(ui.horizon,"Range "..horizons[s.horizon][1])
     local grouped=s.groups and s.groups[s.page]
     if grouped then
-        ui.info.text=s.filter.."   |   "..s.hostCount.." hosts   |   "..#s.list.." programs"
+        info=s.filter.."   |   "..s.hostCount.." hosts   |   "..#s.list.." programs"
     end
+    setText(ui.info,info)
     setText(ui.groupToggle,s.grouped and "Flat list" or "By host")
-    ui.tabs.visible=not metrics
+    visible(ui.tabs,not metrics)
     shadeText(ui.networkTab,s.programs and "ink" or "green")
     shadeText(ui.programTab,s.programs and "green" or "ink")
     for _,f in ipairs(ui.filterButtons) do
@@ -457,11 +479,11 @@ local function renderTable(metrics,t)
     end
     setText(ui.networkTab,"Network")
     setText(ui.programTab,"Programs")
-    ui.programFilters.visible=s.programs and not metrics
+    visible(ui.programFilters,s.programs and not metrics)
     setText(ui.allPrograms,s.includeAll and "Show producers" or "Show all")
-    ui.headers.visible=not metrics
+    visible(ui.headers,not metrics)
     for i,b in ipairs(ui.sorters) do
-        b.visible=ui.mask[i]
+        visible(b,ui.mask[i])
         shadeText(b,s.sort==i and (s.programs and "lilac" or "sea") or "ink")
         local label=s.programs and columns[i].program or columns[i].label
         local note=s.programs and columns[i].programTip or tip(columns[i].key)
@@ -477,7 +499,8 @@ local function renderTable(metrics,t)
         if grouped then item=grouped[i]
         elseif i<=s.pageSize then item=s.list[start+i] end
         local heading=grouped and item and item.heading
-        if r.item~=item or r.signature~=signature or r.inventory~=s.inventoryVersion then
+        local changed=r.item~=item or r.signature~=signature or r.inventory~=s.inventoryVersion
+        if changed then
             r.inventory=s.inventoryVersion
             r.item,r.signature=item,signature
             r.line.visible=item~=nil
@@ -507,14 +530,23 @@ local function renderTable(metrics,t)
                 shadeText(r.cells[2],tone(BW,usage))
                 hint(r.cells[2],tip(BW).."\n"..freshness(item.host,BW))
             else
-                fleetCells(r,item)
+                -- Sampling replaces the live row tables. A slot change also
+                -- expires old values and slides the Peak and Full windows.
+                local host=item.host or item
+                local detail=s.programs and host.now or nil
+                if changed or r.network~=host.network or r.detail~=detail or r.slot~=s.slot
+                    or r.horizon~=s.horizon or r.loadColumn~=s.loadColumn then
+                    fleetCells(r,item)
+                    r.network,r.detail,r.slot=host.network,detail,s.slot
+                    r.horizon,r.loadColumn=s.horizon,s.loadColumn
+                end
             end
         end
     end
-    ui.pages.text=s.page.." / "..s.pages
-    ui.lines.text=s.manual and (s.manual.." rows") or ("Auto "..s.pageSize)
-    ui.empty.visible=#s.list==0
-    ui.empty.text=s.scan and "Reading inventory..." or s.programs and not metrics and "No matches. Try All or Show all." or "No matches"
+    setText(ui.pages,s.page.." / "..s.pages)
+    setText(ui.lines,s.manual and (s.manual.." rows") or ("Auto "..s.pageSize))
+    visible(ui.empty,#s.list==0)
+    setText(ui.empty,s.scan and "Reading inventory..." or s.programs and not metrics and "No matches. Try All or Show all." or "No matches")
 end
 
 local function programMetric(p)
@@ -587,20 +619,20 @@ local function renderCards(t,key)
     local ref=s.pin
     local pinned=ref and ref~=t
     local compare=pinned and ref.series[key]~=nil
-    local reference=compare and chart(ref,key)
-    ui.refTitle.visible=pinned or false
-    ui.refPlot.box.visible=compare or false
+    local reference=compare and plotData(ui.refPlot,ref,key)
+    visible(ui.refTitle,pinned or false)
+    visible(ui.refPlot.box,compare or false)
     if pinned then
-        ui.refTitle.text=(compare and (metricValue(ref,key).."   ") or "No series   ")..ref.short
+        setText(ui.refTitle,(compare and (metricValue(ref,key).."   ") or "No series   ")..ref.short)
         hint(ui.refTitle,ref.title)
     end
     local list=chartOrder(t,key)
     for i,card in ipairs(ui.cards) do
         local k=list[i]
-        card.group.visible=k~=nil
+        visible(card.group,k~=nil)
         card.key=k
         if k then
-            local data=chart(t,k)
+            local data=plotData(card.plot,t,k)
             local top=math.max(1,capacity(t,k),data.peak or 0)
             if k==key and compare then
                 top=math.max(top,capacity(ref,key),reference.peak or 0)
@@ -611,12 +643,14 @@ local function renderCards(t,key)
             hint(card.now,tip(k).."\n"..freshness(t,k))
             setText(card.now,stale(t,k) and "Stale" or "Now "..metricValue(t,k))
             shadeText(card.now,tone(k,value(t,k)))
-            local unit=k:find("%%") and "%" or ""
-            local summary=stamp((s.slot-W*s.bin+1)*5).." - now   |   "..(s.bin*5).."m per bar"
-            summary=summary.."\n"..data.n.."/"..(W*s.bin).." slots observed   Avg "..fmt(data.avg)..(data.avg and unit or "")
-            if k==BW or k:find("output %%") then summary=summary.."   Full "..data.full.."/"..data.n end
-            hint(card.stats,summary.."\n"..statsTip)
-            setText(card.stats,(data.n<W*s.bin and data.n>0 and "Peak* " or "Peak ")..fmt(data.peak)..unit.."   P95 "..fmt(data.p95)..unit.."   |   0 - "..fmt(top)..unit)
+            if card.plot.painted~=data or card.plot.scale~=top then
+                local unit=k:find("%%") and "%" or ""
+                local summary=stamp((s.slot-W*s.bin+1)*5).." - now   |   "..(s.bin*5).."m per bar"
+                summary=summary.."\n"..data.n.."/"..(W*s.bin).." slots observed   Avg "..fmt(data.avg)..(data.avg and unit or "")
+                if k==BW or k:find("output %%") then summary=summary.."   Full "..data.full.."/"..data.n end
+                hint(card.stats,summary.."\n"..statsTip)
+                setText(card.stats,(data.n<W*s.bin and data.n>0 and "Peak* " or "Peak ")..fmt(data.peak)..unit.."   P95 "..fmt(data.p95)..unit.."   |   0 - "..fmt(top)..unit)
+            end
             paint(card.plot,data,top,k)
         end
     end
@@ -628,10 +662,14 @@ local function diagnostics()
     local queue=#s.jobs.." queued  |  oldest "..(s.oldestAge or 0).." passes  |  "..(s.workerReads or 0).."/"..config.SOFT.." reads"
     setText(ui.statusButton,s.paused and "Paused" or s.stride>1 and "1/"..s.stride or "Status")
     hint(ui.statusButton,inventory.."\n"..queue.."\nClick for collector details.")
-    ui.budgetRow.visible=ui.status.visible
-    ui.pause.visible=ui.status.visible
-    ui.scan.disabled=s.paused or false
-    if ui.status.visible then
+    visible(ui.status,ui.statusOpen)
+    visible(ui.budgetRow,ui.statusOpen)
+    visible(ui.pause,ui.statusOpen)
+    if ui.paused~=s.paused then
+        ui.paused=s.paused
+        ui.scan.disabled=s.paused or false
+    end
+    if ui.statusOpen then
         setText(ui.budget,"Budget "..config.readBudgets[s.budget].."/s")
         setText(ui.pause,s.paused and "Resume sampling" or "Pause sampling")
         setText(ui.status,inventory.."\n"..queue)
@@ -644,23 +682,23 @@ local function render(measured)
     local detail=s.mode=="chart" and t~=nil
     local metrics=s.mode=="metrics"
     setText(ui.heading,metrics and "BIG BEAGLE  /  METRICS" or detail and "BIG BEAGLE  /  DEVICE" or "BIG BEAGLE  /  FLEET")
-    ui.detail.visible=detail
-    ui.browser.visible=not detail
+    visible(ui.detail,detail)
+    visible(ui.browser,not detail)
     diagnostics()
-    ui.scan.text=s.scan and "Scanning" or "Scan"
-    ui.back.visible=metrics
-    ui.filters.visible=not detail and not metrics and not s.programs
+    setText(ui.scan,s.scan and "Scanning" or "Scan")
+    visible(ui.back,metrics)
+    visible(ui.filters,not detail and not metrics and not s.programs)
     if not detail then
         if not measured then layout() end
         renderTable(metrics,t)
         return
     end
     local ref=s.pin
-    ui.device.text=t.short
+    setText(ui.device,t.short)
     hint(ui.device,t.title..(t.capped and "\nSeries limit reached" or ""))
-    ui.pin.text=ref==t and "Unpin" or ref and "Clear pin" or "Pin"
+    setText(ui.pin,ref==t and "Unpin" or ref and "Clear pin" or "Pin")
     shadeText(ui.pin,ref and "amber" or "ink")
-    ui.range.text=(s.bin*4).."h"
+    setText(ui.range,(s.bin*4).."h")
     hint(ui.range,"Cycle all charts through 4h, 8h and 24h.\n"..(5*s.bin).."m per bar. Gaps mean no data.")
     renderCards(t,s.key)
 end
@@ -849,7 +887,7 @@ local function mount(screen)
         parent.add_child(node)
         return node
     end
-    ui.make,ui.size,ui.hints,ui.text=make,size,{},{}
+    ui.make,ui.size,ui.hints,ui.text,ui.visibility=make,size,{},{},{}
     ui.colors,ui.pendingColor,ui.colorQ,ui.colorAt={},{},{},1
     ui.screen=screen
     ui.pane,ui.grid=desktop(screen)
@@ -971,7 +1009,8 @@ local function mount(screen)
     ui.heading=label(head)
     titleFont(ui.heading,18)
     shadeText(ui.heading,"salmon")
-    ui.statusButton=button(head,"Status",function() ui.status.visible=not ui.status.visible end)
+    ui.statusOpen=false
+    ui.statusButton=button(head,"Status",function() ui.statusOpen=not ui.statusOpen end)
     ui.scan=button(head,"Scan",scan)
     shadeText(ui.scan,"amber")
     ui.quit=button(head,"Quit",function() show(false) end)

@@ -102,6 +102,7 @@ local function writer(t,slot,row,minute,chartOnly)
         row[k]=v
         if not values[slotIndex] or v>values[slotIndex] then
             values[slotIndex]=v
+            values.revision=(values.revision or 0)+1
             remember(t,k,slot,v,used,cap)
         end
     end

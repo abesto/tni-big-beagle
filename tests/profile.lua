@@ -60,6 +60,32 @@ local function simulate()
     ui.launch.press()
     advance(30)
     for _,speed in ipairs({1,2,4}) do measure("fleet",speed) end
+    -- Isolate UI work from sampling. Refresh one live row each pass.
+    ui.tableScroll.size={x=445,y=640}
+    ui.rows[1].line.size={x=445,y=28}
+    s.filter,s.refresh="All",true
+    render()
+    local host=ui.rows[1].item
+    local function redraw(name)
+        local start=timer_ms()
+        for i=1,300 do
+            host.network={[BW]=i%100,["Traversals / tick"]=i%40,["Capacity / tick"]=40}
+            render()
+        end
+        printRedraw(name,timer_ms()-start)
+    end
+    redraw("fleet "..s.pageSize.." rows")
+    choose(host)
+    s.bin=6
+    for age=287,0,-1 do
+        local put=writer(host,s.slot-age,{})
+        put(BW,age%100)
+        put("Wasted / tick",age%7)
+        for port=1,3 do put("port"..port.." tx / sample",age%port) end
+    end
+    render()
+    redraw("device 24h")
+    ui.toFleet.press()
     s.paused=true
     measure("paused open",4)
     ui.quit.press()
