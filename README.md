@@ -39,7 +39,9 @@ For example, **Full 3/12** means three of twelve observed slots hit capacity. A 
 
 Open a device to see its floor and warranty days left. Hardware faults appear alongside these values. Hover over the summary for hardware status, registration day and hardware address. **Copy** adds the device to the in-game clipboard, where you can choose its network or hardware address. Links show their medium, grade when available, and daily cost.
 
-**Traversals / tick** shows traffic against installed capacity. **Nominal** is the current rated maximum where known. Each chart scales to the higher of that value and the observed peak. Pinned comparisons use the larger scale across both devices.
+**Traversals / tick** shows traffic against installed capacity. **Nominal** is the current rated maximum where known. Each chart scales to the higher of that value and the observed peak. A red line marks the nominal value. Pinned comparisons use the larger scale across both devices.
+
+Each port has one chart with received traffic on the left (teal) and sent traffic on the right (amber) in each time interval. Both directions share a scale. These are changes in the port counters between samples. A gap means there was no reading.
 
 Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
 

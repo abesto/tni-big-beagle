@@ -23,8 +23,10 @@ put(tr,48)
 render()
 assert(card.limit.text=="Nominal 40" and card.plot.scale==48)
 assert(card.plot.bars[48].anchor_top==0)
+assert(card.plot.marker.visible and card.plot.marker.anchor_top==1-40/48)
 s.pin=s.byID.L10
 render()
+assert(card.plot.marker.anchor_top==0.5 and ui.refPlot.marker.anchor_top==0)
 assert(card.plot.scale==80 and ui.refPlot.scale==80 and ui.refTitle.text:find("Nominal 80"))
 s.pin=nil
 put(BW,120)
@@ -32,7 +34,7 @@ open(BW)
 assert(card.limit.text=="Nominal 100%" and card.plot.scale==120)
 put("custom",0.25)
 open("custom")
-assert(not card.limit.visible and card.plot.scale==0.25)
+assert(not card.limit.visible and not card.plot.marker.visible and card.plot.scale==0.25)
 local program=dev.programs[1]
 program.rate=20
 put(program.outKey,15)

@@ -333,8 +333,9 @@ local function plotData(plot,t,key)
     end
     return plot.data
 end
-local function paint(plot,data,scale,key)
+local function paint(plot,data,scale,key,direction)
     local help=tip(key)
+    if direction then help=direction.." / sample. "..help end
     local first=1
     if plot.painted==data and plot.scale==scale then
         if plot.minute==s.minute then return end
@@ -607,17 +608,26 @@ local function defaultMetric(t)
     return BW
 end
 
+local function portName(key)
+    return key:match("^(.-) rx / sample$") or key:match("^(.-) tx / sample$")
+end
 local function chartOrder(t,key)
     -- Rank ports when opening the dashboard. New metrics can fill empty
     -- cards, but a traffic change must never move a chart the player is reading.
     local list=ui.chartOrder
     if #list==#ui.cards then return list end
     local seen={}
-    for _,name in ipairs(list) do seen[name]=true end
+    local portsSeen={}
+    local function mark(key)
+        seen[key]=true
+        local port=portName(key)
+        if port then portsSeen[port]=true end
+    end
+    for _,name in ipairs(list) do mark(name) end
     local function add(key)
-        if #list<#ui.cards and t.series[key] and not seen[key] then
+        if #list<#ui.cards and t.series[key] and not seen[key] and not portsSeen[portName(key)] then
             list[#list+1]=key
-            seen[key]=true
+            mark(key)
         end
     end
     add(key)
@@ -684,25 +694,93 @@ local function timeAxis()
         ui.axisMinute=s.minute
     end
 end
+local function plotStyle(plot,paired,limit,scale)
+    if plot.paired~=paired then
+        plot.paired=paired
+        visible(plot.tx.box,paired)
+        for i,bar in ipairs(plot.bars) do
+            bar.anchor_right=(i-(paired and .58 or .12))/W
+            bar.offset_right=0
+        end
+    end
+    local height=limit and limit>0 and 1-limit/scale or nil
+    if height~=plot.height then
+        plot.height=height
+        local marker=plot.marker
+        visible(marker,height~=nil)
+        if height then
+            marker.anchor_top,marker.anchor_bottom=height,height
+            marker.offset_top,marker.offset_bottom=0,1
+        end
+    end
+end
+local function portStats(direction,t,key,data)
+    local peak=data.n>0 and data.n<W*s.bin and "Peak* " or "Peak "
+    return direction.." "..metricValue(t,key).."  "..peak..fmt(data.peak).."  P95 "..fmt(data.p95)
+end
+local function portCard(card,t,port,ref)
+    local rx,tx=port.." rx / sample",port.." tx / sample"
+    local plot=card.plot
+    local a,b=plotData(plot,t,rx),plotData(plot.tx,t,tx)
+    local top=math.max(a.peak or 0,b.peak or 0)
+    local otherRx,otherTx
+    if ref and (ref.series[rx] or ref.series[tx]) then
+        otherRx,otherTx=plotData(ui.refPlot,ref,rx),plotData(ui.refPlot.tx,ref,tx)
+        top=math.max(top,otherRx.peak or 0,otherTx.peak or 0)
+    end
+    if top<=0 then top=1 end
+    if ref then
+        visible(ui.refPlot.box,otherRx~=nil)
+        if not otherRx then setText(ui.refTitle,"No series   "..ref.short)
+        else
+            setText(ui.refTitle,"RX "..metricValue(ref,rx).."  TX "..metricValue(ref,tx).."   "..ref.short)
+            plotStyle(ui.refPlot,true)
+            paint(ui.refPlot,otherRx,top,rx,"RX")
+            paint(ui.refPlot.tx,otherTx,top,tx,"TX")
+        end
+    end
+    setText(card.title,port.." / sample")
+    hint(card.title,"RX received (left), TX sent (right).\n"..tip(rx))
+    visible(card.limit,true)
+    setText(card.limit,"0 - "..fmt(top))
+    hint(card.limit,"Shared scale for received and sent traffic.")
+    setText(card.now,portStats("RX",t,rx,a))
+    setText(card.stats,portStats("TX",t,tx,b))
+    shadeText(card.now,"sea")
+    shadeText(card.stats,"amber")
+    hint(card.now,"Received. "..freshness(t,rx).."\n"..statsTip)
+    hint(card.stats,"Sent. "..freshness(t,tx).."\n"..statsTip)
+    plotStyle(plot,true)
+    paint(plot,a,top,rx,"RX")
+    paint(plot.tx,b,top,tx,"TX")
+end
 local function renderCards(t,key)
     timeAxis()
     local ref=s.pin
     local pinned=ref and ref~=t
-    local compare=pinned and ref.series[key]~=nil
+    local paired=portName(key)
+    local compare=pinned and not paired and ref.series[key]~=nil
     local reference=compare and plotData(ui.refPlot,ref,key)
     local refLimit=compare and nominal(ref,key)
     visible(ui.refTitle,pinned or false)
-    visible(ui.refPlot.box,compare or false)
-    if pinned then
-        setText(ui.refTitle,(compare and (metricValue(ref,key).."   "..limitText(key,refLimit).."   ") or "No series   ")..ref.short)
-        hint(ui.refTitle,ref.title)
+    if not pinned or not paired then
+        visible(ui.refPlot.box,compare or false)
+        if pinned then
+            local prefix=compare and (metricValue(ref,key).."   "..limitText(key,refLimit).."   ") or "No series   "
+            setText(ui.refTitle,prefix..ref.short)
+        end
     end
+    if pinned then hint(ui.refTitle,ref.title) end
     local list=chartOrder(t,key)
     for i,card in ipairs(ui.cards) do
         local k=list[i]
         visible(card.group,k~=nil)
         card.key=k
-        if k then
+        local port=k and portName(k)
+        if port then
+            portCard(card,t,port,pinned and k==key and ref)
+        elseif k then
+            shadeText(card.stats,"quiet")
             local data=plotData(card.plot,t,k)
             local limit=nominal(t,k)
             local top=math.max(limit or 0,data.peak or 0)
@@ -715,6 +793,7 @@ local function renderCards(t,key)
                     or "Current nominal maximum. The chart expands to fit higher peaks.")
             end
             if k==key and compare then
+                plotStyle(ui.refPlot,false,refLimit,top)
                 paint(ui.refPlot,reference,top,key)
             end
             setText(card.title,k:gsub(" produced_last_tick"," output / tick"):gsub(" process_load$"," load"):gsub(" output %%$"," utilization %%"))
@@ -730,7 +809,10 @@ local function renderCards(t,key)
                 hint(card.stats,summary.."\n"..statsTip)
                 setText(card.stats,(data.n<W*s.bin and data.n>0 and "Peak* " or "Peak ")..fmt(data.peak)..unit.."   P95 "..fmt(data.p95)..unit.."   |   0 - "..fmt(top)..unit)
             end
+            plotStyle(card.plot,false,limit,top)
             paint(card.plot,data,top,k)
+        end
+        if k then
             setText(card.axis[1],ui.axisStart)
             setText(card.axis[2],ui.axisMiddle)
             setText(card.axis[3],ui.axisEnd)
@@ -1356,7 +1438,11 @@ local function mount(screen)
     local function plot(r,g,b,parent)
         local box=make("Control",parent or detail)
         box.custom_minimum_size=size(150,54)
-        local p={box=box,bars={},last={}}
+        local layer=make("Control",box)
+        fill(layer)
+        layer.mouse_filter=2
+        layer.visible=false
+        local p={box=box,bars={},last={},paired=false,tx={box=layer,bars={},last={}}}
         for i=1,W do
             local bar=make("ColorRect",box)
             tint(bar,r,g,b)
@@ -1366,8 +1452,23 @@ local function mount(screen)
             bar.anchor_bottom=1
             bar.offset_bottom=0
             p.bars[i]=bar
+            local tx=make("ColorRect",layer)
+            tint(tx,1,.68,.28)
+            tx.visible=false
+            tx.anchor_left=(i-.54)/W
+            tx.anchor_right=(i-.12)/W
+            tx.anchor_bottom=1
+            tx.offset_bottom=0
+            p.tx.bars[i]=tx
             if i%5==0 then coroutine.yield() end
         end
+        local marker=make("ColorRect",box)
+        tint(marker,.94,.40,.38)
+        marker.mouse_filter=2
+        marker.visible=false
+        marker.anchor_right=1
+        marker.offset_right=0
+        p.marker=marker
         return p
     end
     ui.cards={}
@@ -1398,7 +1499,7 @@ local function mount(screen)
             ui.refTitle=label(body)
             dataFont(ui.refTitle)
             shadeText(ui.refTitle,"amber")
-            ui.refPlot=plot(1,.68,.28,body)
+            ui.refPlot=plot(.23,.78,.84,body)
         end
         local axis=line(body)
         card.axis={}
