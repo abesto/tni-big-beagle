@@ -1,6 +1,6 @@
 # Big Beagle
 
-A network and program monitor for **Tower Networking Inc.** Open Big Beagle on the primary MobileOS computer to find saturated links, compare program output across servers, and see what happened while you were working on another floor.
+A network and program monitor for **Tower Networking Inc.** Open Big Beagle on the primary MobileOS computer to find saturated links, see which programs are running at capacity, and see what happened while you were working on another floor.
 
 **[Download the latest release](https://github.com/abesto/tni-big-beagle/releases/latest)** · [Report an issue](https://github.com/abesto/tni-big-beagle/issues)
 
