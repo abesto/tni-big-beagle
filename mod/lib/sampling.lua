@@ -53,6 +53,70 @@ local function resolve(t)
     if not o or not t.uid or id(o)~=t.uid then scan() return end
     return o,get(o,t.link and "controller" or "logic_controller")
 end
+-- UI actions run outside the worker. Resolve a fresh object without keeping
+-- the game's array alive between callbacks or trusting a reused list index.
+local function selected(t)
+    if not t or not t.uid or s.byID[t.key]~=t then return end
+    local list
+    if t.link then
+        list=get(get(call(ModApiV1,"get_game_world"),"link_controller"),"links")
+    else
+        list=call(ModApiV1,"get_devices")
+    end
+    local o=at(list,t.index)
+    if o and id(o)==t.uid then return o end
+end
+
+local function linkType(o,cap)
+    local outlet=get(o,"outlet_a") or get(o,"outlet_b")
+    local kind=get(outlet,"link_type")
+    local medium=kind==0 and "Copper" or kind==1 and "Fiber"
+    if not medium then return "Tower Link" end
+    local sizes=call(get(o,"link_controller"),"get_sizings_by_type",kind)
+    for i=0,math.min(count(sizes),16)-1 do
+        local size=at(sizes,i)
+        if num(cap) and get(size,"link_installed_bw")==cap then
+            local title=get(size,"title")
+            if type(title)=="string" and title~="" then return medium.." "..title end
+        end
+    end
+    return medium
+end
+
+local conditions={[0]="Normal",[1]="Failure",[2]="Overvoltage"}
+local function describe(t,o,c)
+    if not o then return end
+    local cap=get(t.link and o or c,"installed_nbw")
+    if t.link then
+        if t.maxTraversal~=cap or not t.medium then t.medium=linkType(o,cap) end
+        t.daily=get(o,"daily_cost")
+        t.active=get(o,"active")
+    else
+        t.floor=get(o,"current_floor_num")
+        t.warranty=get(o,"warranty_period_remaining")
+        t.condition=conditions[get(o,"condition")]
+        t.registered=get(o,"asset_registration_day")
+        t.hardware=get(c,"hardware_address")
+    end
+    t.maxTraversal,t.infoSlot=cap,s.slot
+end
+
+local function inspect(t)
+    local o=selected(t)
+    describe(t,o,not t.link and get(o,"logic_controller"))
+end
+
+local function copyAddress(t)
+    local device=selected(t)
+    if not device or t.link then return false end
+    local clipboard=get(call(ModApiV1,"get_base_ui"),"clipboard")
+    local register=get(clipboard,"register_item")
+    if not register then log("game clipboard unavailable") return false end
+    local ok,result=pcall(register,device,0)
+    if not ok then log("clipboard registration failed: "..tostring(result)) end
+    return ok and result~=false
+end
+
 local function inventory()
     local scan=s.scan
     local list=devices(scan.links)
@@ -202,6 +266,7 @@ end
 local function sample(t,slot)
     local o,c=resolve(t)
     if not o then return end
+    if t==s.target and t.infoSlot~=slot then describe(t,o,c) end
     -- A pending detail job blocks the sweep, even if the slot changes in the queue.
     if t.slot~=slot then network(t,slot,o,c) end
     local row={}
@@ -339,6 +404,8 @@ local function detail(t)
 end
 
 return {
+    inspect=inspect,
+    copyAddress=copyAddress,
     stamp=stamp,
     minute=minute,
     scan=scan,

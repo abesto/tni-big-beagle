@@ -37,6 +37,8 @@ Start in **Network**, select **Links**, and sort by **Full**. A link at 30% righ
 
 For example, **Full 3/12** means three of twelve observed slots hit capacity. A single spike is enough to mark a slot. Full gets warmer as the share increases, from teal to red for network traffic and blue to pink for program output. Hover over a count for the percentage. An asterisk indicates partial coverage. Hover over the peak to check how much data was available.
 
+Open a device to see its floor, remaining warranty, condition and maximum traversals per tick. Hover over the summary for the registration day and hardware address. **Copy** adds the device to the in-game clipboard, where you can choose its network or hardware address. Links show their medium, grade when available, daily cost and maximum traversals per tick.
+
 Switch to **Programs** to see producers grouped by host. **Flat list** ranks individual programs across hosts. When the game reports program load, the **Load** column shows it in game units. Otherwise **Out/tick** shows sampled production and nominal capacity. **Util**, **Peak** and **Full** always refer to output utilization on this tab. Server dashboards and program rows open load charts first, then utilization where a fixed rate exists. Raw output is available in **Metrics**.
 
 Choose **Programs → Hide...** and click a program name to hide it on every host. Click **Done** to return. Hidden programs no longer affect host rankings or the flat list. Sampling and device charts stay unchanged. To bring a program back, open **Hidden** and click its name again. Each save remembers its own choices.

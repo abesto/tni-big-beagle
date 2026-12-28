@@ -30,6 +30,8 @@ local function choose(t)
     if s.target~=t or ui.chartKey~=s.key then
         ui.chartKey,ui.chartOrder=s.key,{}
     end
+    sampling.inspect(t)
+    ui.copyUntil=nil
     s.target=t
     s.mode="chart"
     s.dirty=true
@@ -693,6 +695,10 @@ local function renderCards(t,key)
     end
 end
 local function diagnostics()
+    if ui.copyUntil and s.tick>=ui.copyUntil then
+        ui.copyUntil=nil
+        setText(ui.copyAddress,"Copy")
+    end
     local progress=s.restore and ((s.restore.percent or 0).."%")
     local state=progress and ("Restoring "..progress) or s.paused and "Paused" or s.scan and "Scanning"
         or (s.pendingHistory or s.waiting) and "Waiting for devices" or "Ready"
@@ -716,6 +722,33 @@ local function diagnostics()
         setText(ui.status,inventory.."\n"..queue)
     end
 end
+local function deviceHeader(t)
+    local parts={}
+    local note=t.title
+    if t.link then
+        parts[1]=t.medium or "Tower Link"
+        if num(t.daily) then parts[#parts+1]=fmt(t.daily).."/day" end
+        if t.active==false then parts[#parts+1]="Inactive" end
+    else
+        if num(t.floor) and t.floor>=0 then parts[1]="F"..t.floor end
+        if num(t.warranty) then
+            parts[#parts+1]="Warranty "..(t.warranty>0 and (t.warranty.."d") or "none")
+        end
+        if t.condition then parts[#parts+1]=t.condition end
+        if num(t.registered) and t.registered>=0 then note=note.."\nRegistered on day "..t.registered end
+        if t.hardware and t.hardware~="" then note=note.."\nHW "..t.hardware end
+    end
+    local cap=t.maxTraversal or (t.network and t.network[CAP])
+    if num(cap) then parts[#parts+1]="Max "..fmt(cap).." trav/tick" end
+    local summary=table.concat(parts,"  |  ")
+    visible(ui.deviceInfo,summary~="")
+    setText(ui.deviceInfo,summary)
+    hint(ui.deviceInfo,summary.."\n"..note)
+    setText(ui.device,t.short)
+    hint(ui.device,note..(t.capped and "\nSeries limit reached" or ""))
+    visible(ui.copyAddress,not t.link)
+    if not ui.copyUntil then setText(ui.copyAddress,"Copy") end
+end
 local function render(measured)
     if not ui.ready or not ui.open then return end
     s.dirty=false
@@ -736,8 +769,7 @@ local function render(measured)
         return
     end
     local ref=s.pin
-    setText(ui.device,t.short)
-    hint(ui.device,t.title..(t.capped and "\nSeries limit reached" or ""))
+    deviceHeader(t)
     setText(ui.pin,ref==t and "Unpin" or ref and "Clear pin" or "Pin")
     shadeText(ui.pin,ref and "amber" or "ink")
     setText(ui.range,(s.bin*4).."h")
@@ -1249,7 +1281,16 @@ local function mount(screen)
         if s.pin then s.pin=nil else s.pin=s.target end
     end)
     ui.pin.tooltip_text="Pin a reference, then open another target with the same metric"
-    ui.device=label(container)
+    local identity=line(container)
+    ui.device=label(identity)
+    ui.copyAddress=button(identity,"Copy",function()
+        setText(ui.copyAddress,sampling.copyAddress(s.target) and "Copied" or "Failed")
+        ui.copyUntil=s.tick+90
+    end)
+    hint(ui.copyAddress,"Add this device to the game clipboard.\nChoose its network or hardware address there.")
+    ui.deviceInfo=label(container)
+    dataFont(ui.deviceInfo)
+    shadeText(ui.deviceInfo,"quiet")
     dataFont(ui.device,4)
     if not ui.mono then call(ui.device,"add_theme_font_size_override","font_size",18) end
     shadeText(ui.device,"sea")

@@ -12,6 +12,7 @@ TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent
 CASES = {
     "chart_order": "dashboard_setup",
+    "device_header": "dashboard_setup",
     "dashboard": "dashboard_setup",
     "sampling": "dashboard_setup",
     "idle": "dashboard_setup",
