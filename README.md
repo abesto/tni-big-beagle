@@ -17,9 +17,9 @@ Big Beagle 0.1.0 targets Tower Networking Inc. 0.14.4 and [LuaJIT Support](https
 1. Close the game. Download `big-beagle-0.1.0.zip` from the release assets. GitHub's automatic source archives have a different folder layout.
 2. Extract the ZIP into `%APPDATA%\Godot\app_userdata\Tower Networking Inc\mods` on Windows. The manifest should be at `mods\big-beagle\mod.jsonc`. When upgrading, replace the previous `big-beagle` folder.
 3. Enable LuaJIT Support and Big Beagle in Mod Manager. If you used a development build, select the new version when updating the preset.
-4. Load a save and let the simulation run. Open the primary computer and scroll to **Big Beagle**. Sampling continues when you quit the app.
+4. Load a save, open the primary MobileOS computer and scroll to **Big Beagle**.
 
-Big Beagle reads simulation counters directly. It works on disconnected devices and needs no collector server, network bandwidth or Rocket Store purchase.
+Big Beagle keeps monitoring when you close the app. It works on disconnected devices and needs no collector server, network bandwidth or Rocket Store purchase.
 
 ## Find a bottleneck
 

@@ -7,11 +7,11 @@
   ],
   "description": [
     "[font_size=22]Find the bottleneck in your tower.[/font_size]",
-    "Open Big Beagle on the primary MobileOS computer. Sampling starts when the simulation runs and continues after you close the app.",
+    "Open Big Beagle on the primary MobileOS computer to find links that keep hitting capacity, compare program output across servers and see when traffic peaked.",
     "[b]Network[/b] shows how many traversals each router, switch, server or link uses per tick. Sort by current use, peak use or the number of five-minute slots that hit capacity. Choose a range from one hour to one week.",
     "[b]Programs[/b] groups programs by host. Open a server to see load where available, then output utilization. Switch to a flat list to rank individual programs.",
     "[b]History[/b] shows 4, 8 or 24 hours of in-game activity. Pin a device to compare the same metric on another device. Hover over a bar for the time and peak.",
-    "Settings and up to four hours of selected history are stored in your save. Faster simulation speeds can leave gaps. Big Beagle reads counters directly, even on disconnected devices, and uses no network bandwidth.",
+    "Your save keeps your settings and up to four hours of selected history. At higher game speeds, charts may have gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
     "Requires LuaJIT Support. Back up your save before enabling this early release."
   ],
   "links": {
