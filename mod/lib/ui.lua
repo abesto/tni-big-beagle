@@ -534,9 +534,10 @@ local function renderTable(metrics,t)
                 -- expires old values and slides the Peak and Full windows.
                 local host=item.host or item
                 local detail=s.programs and host.now or nil
-                if changed or r.network~=host.network or r.detail~=detail or r.slot~=s.slot
+                if changed or r.historyRevision~=host.historyRevision or r.network~=host.network or r.detail~=detail or r.slot~=s.slot
                     or r.horizon~=s.horizon or r.loadColumn~=s.loadColumn then
                     fleetCells(r,item)
+                    r.historyRevision=host.historyRevision
                     r.network,r.detail,r.slot=host.network,detail,s.slot
                     r.horizon,r.loadColumn=s.horizon,s.loadColumn
                 end
@@ -656,7 +657,10 @@ local function renderCards(t,key)
     end
 end
 local function diagnostics()
-    local state=s.paused and "Paused" or s.pendingHistory and "Restoring" or s.scan and "Scanning" or s.waiting and "Waiting for devices" or "Ready"
+    local progress=s.restore and ((s.restore.percent or 0).."%")
+    local state=progress and ("Restoring "..progress) or s.paused and "Paused" or s.scan and "Scanning"
+        or (s.pendingHistory or s.waiting) and "Waiting for devices" or "Ready"
+    setText(ui.scan,progress and ("Load "..progress) or s.scan and "Scanning" or "Scan")
     local interval=s.fast and "By slot" or "1/"..s.stride
     local inventory=state.."  |  "..#s.targets.." targets  |  Sweep "..interval
     local queue=#s.jobs.." queued  |  oldest "..(s.oldestAge or 0).." passes  |  "..(s.workerReads or 0).."/"..config.SOFT.." reads"
@@ -665,9 +669,10 @@ local function diagnostics()
     visible(ui.status,ui.statusOpen)
     visible(ui.budgetRow,ui.statusOpen)
     visible(ui.pause,ui.statusOpen)
-    if ui.paused~=s.paused then
-        ui.paused=s.paused
-        ui.scan.disabled=s.paused or false
+    local disabled=s.paused or s.restore~=nil
+    if ui.scanDisabled~=disabled then
+        ui.scanDisabled=disabled
+        ui.scan.disabled=disabled
     end
     if ui.statusOpen then
         setText(ui.budget,"Budget "..config.readBudgets[s.budget].."/s")
@@ -685,7 +690,6 @@ local function render(measured)
     visible(ui.detail,detail)
     visible(ui.browser,not detail)
     diagnostics()
-    setText(ui.scan,s.scan and "Scanning" or "Scan")
     visible(ui.back,metrics)
     visible(ui.filters,not detail and not metrics and not s.programs)
     if not detail then

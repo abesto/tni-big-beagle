@@ -79,7 +79,7 @@ local function remember(t,k,slot,v,used,cap)
     a.last=slot
 end
 
-local function writer(t,slot,row,minute,chartOnly)
+local function writer(t,slot,row,minute)
     local slotIndex=wrap(slot,KEEP)
     -- Each slot holds maxima. A separate latest row drives the live readout.
     if t.tags[slotIndex]~=slot then
@@ -96,7 +96,7 @@ local function writer(t,slot,row,minute,chartOnly)
             t.names[#t.names+1]=k
             if s.mode=="metrics" and s.target==t then s.refresh=true end
         end
-        if not chartOnly and fleetKey(k) then observe(t,k,slot,v) end
+        if fleetKey(k) then observe(t,k,slot,v) end
         t.lastSeen=t.lastSeen or {}
         t.lastSeen[k]=minute or slot*5
         row[k]=v

@@ -67,6 +67,7 @@ local function realMillis(delta)
     return s.elapsed
 end
 local function tick(poll)
+    if s.restore and not poll then persistence.restoreBatch() end
     if not poll and s.hooked and ui.ready and s.tick%10~=0 and not ui.restoreScroll then
         if s.tick%3==0 then display.syncApp() end
         if ui.open and not ui.hidden then display.flushColors() end
@@ -92,14 +93,19 @@ local function tick(poll)
     if now~=s.minute then
         if s.mode=="chart" or math.floor(now/5)~=s.slot then s.dirty=true end
         if s.minute and now<s.minute then
-            s.byID,s.targets,s.scan,s.pendingHistory={},{},nil,nil
+            if #s.targets>0 then s.pendingHistory=nil end
+            s.byID,s.targets,s.scan={},{},nil
             resetWorker()
             s.waiting,s.pin,s.refresh=nil,nil,true
             scan()
         end
         s.minute,s.slot=now,math.floor(now/5)
     end
-    if not s.scan and (#s.targets==0 or s.waiting) and s.tick%120==0 then scan() end
+    if not s.scan and not s.restore and (s.rescan or (#s.targets==0 and s.tick%30==0)
+        or (s.waiting and s.tick%120==0)) then
+        s.rescan=nil
+        scan()
+    end
     if ui.ready and ui.open and s.tick%10==0 then
         ui.hidden=call(ui.panel,"is_visible_in_tree")==false
     end
@@ -107,6 +113,7 @@ local function tick(poll)
     local drawing=visible and s.tick%10==0 and s.dirty
     local tinting=visible and ui.colorQ[ui.colorAt]~=nil
     if poll then
+        if s.restore then persistence.restoreBatch() end
         s.workTick=s.workTick+1
         queue.worker((drawing or ui.job and not ui.ready) and 135 or (tinting and 30 or 0),sampling)
         s.workerReads=s.reads
@@ -185,7 +192,7 @@ function on_game_tick(delta)
     end
     local poll=not s.paused and (not s.dueMs or s.realMs>=s.dueMs)
     -- Keep checking for a rebuilt desktop even when the worker is idle.
-    if not poll and s.hooked and ui.ready and s.tick%60~=0 then
+    if not poll and not s.restore and s.hooked and ui.ready and s.tick%60~=0 then
         if not ui.open then return end
         if s.tick%10~=0 and s.tick%3~=0 and not ui.restoreScroll
             and (ui.hidden or not ui.colorQ[ui.colorAt]) then return end

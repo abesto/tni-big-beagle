@@ -1,4 +1,3 @@
-local persistence=require("lib.persistence")
 local s=require("lib.state")
 local config=require("lib.config")
 local SOFT=config.SOFT
@@ -18,6 +17,7 @@ local writer=history.writer
 local queue=require("lib.queue")
 local enqueue=queue.enqueue
 local function scan()
+    if s.restore then s.rescan=true return end
     if not s.scan then s.scan={pos=0,items={},byID={}} end
 end
 local function stamp(m) return string.format("D%d %02d:%02d",math.floor(m/1440),math.floor(m/60)%24,m%60) end
@@ -55,7 +55,7 @@ local function resolve(t)
 end
 local function inventory()
     local scan=s.scan
-    local list=not scan.records and devices(scan.links) or nil
+    local list=devices(scan.links)
     local n=count(list)
     for i=scan.pos,math.min(n-1,scan.pos+config.scanBatch-1) do
         local o=at(list,i)
@@ -96,7 +96,11 @@ local function inventory()
     end
     if scan.pos<n then return end
     if not scan.links then scan.links,scan.pos=true,0 return end
-    if persistence.restoring(scan) then return end
+    -- The game can expose an empty world before loading its devices. Leave
+    -- the original payload untouched until identities can actually match.
+    if #scan.items>0 and (s.pendingHistory or s.waiting) then
+        s.restore={items=scan.items,started=s.tick}
+    end
     -- Spread servers across batches since each one needs a separate program read.
     local servers,others={},{}
     for _,t in ipairs(scan.items) do

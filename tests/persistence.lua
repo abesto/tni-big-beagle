@@ -96,7 +96,7 @@ local maxTick=0
 for i=1,650 do
     start=timer_ms()
     advance(1)
-    if i==70 then assert(s.pendingHistory) end
+    if i==70 then assert(s.pendingHistory and s.restore and not s.scan and #s.targets==107) end
     if i==150 then assert(ui.ready and s.pageSize==8) end
     maxTick=math.max(maxTick,timer_ms()-start)
 end
