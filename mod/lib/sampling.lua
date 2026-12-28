@@ -369,12 +369,17 @@ local function sample(t,slot)
     local programs=t.programs or {}
     local seen={}
     local length=math.min(config.maxPrograms,programCount)
+    local changed=#programs~=length
     for i=0,length-1 do
         local p=at(prgs,i)
         local release=tostring(get(p,"release_name") or "Program")
         seen[release]=(seen[release] or 0)+1
         local prefix=release.." ["..seen[release].."] "
-        if not programsOnly then put(prefix.."cpu_load",get(p,"cpu_load")) end
+        local cpu
+        if not programsOnly then
+            cpu=get(p,"cpu_load")
+            put(prefix.."cpu_load",cpu)
+        end
         extra(p,prefix,release,i)
         local outKey=prefix.."produced_last_tick"
         local utilKey=prefix.."output %"
@@ -384,25 +389,36 @@ local function sample(t,slot)
             local name=release..(seen[release]>1 and (" #"..seen[release]) or "")
             prog={release=release,name=name,host=t,address=t.address,kind=t.kind,short=name.."  "..t.address,
                 title=name.." on "..t.title,outKey=outKey,utilKey=utilKey,loadKey=prefix.."process_load"}
+            if t.kind=="Servers" then
+                -- Install size already includes both code and data.
+                prog.reserved=(cpu or get(p,"cpu_load") or 0)+(get(p,"gpu_load") or 0)
+                    +(get(p,"stack_size") or 0)+(get(p,"install_size") or 0)
+                prog.index=i
+            end
             programs[i+1]=prog
-            if s.programs then s.refresh=true end
+            changed=true
         end
         if num(row[prog.loadKey]) and not prog.hasLoad then
             prog.hasLoad=true
-            if s.programs then s.refresh=true end
+            changed=true
         end
         if num(output) then
             local rate=get(p,"produce_factor")
             local traffic=get(p,"require_user_traffic")
-            prog.rate=not traffic and num(rate) and rate>0 and rate or nil
+            local fixed=not traffic and num(rate) and rate>0 and rate or nil
+            if prog.rate~=fixed then changed=true end
+            prog.rate=fixed
             if prog.rate then put(utilKey,100*output/prog.rate,output,prog.rate) end
             if not prog.hasOutput then
                 prog.hasOutput=true
-                if s.programs then s.refresh=true end
+                changed=true
             end
         end
     end
-    if #programs>length and s.programs then s.refresh=true end
+    if changed then
+        t.rankedPrograms=nil
+        if s.programs then s.refresh=true end
+    end
     for i=#programs,length+1,-1 do programs[i]=nil end
     t.programs=programs
     t.capped=t.capped or programCount>config.maxPrograms

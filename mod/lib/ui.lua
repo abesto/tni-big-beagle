@@ -682,15 +682,19 @@ local function programMetric(p)
 end
 
 local function defaultMetric(t)
-    if t.kind=="Servers" then
-        for _,p in ipairs(t.programs or {}) do
-            if p.hasLoad and t.series[p.loadKey] then return p.loadKey end
-        end
-        for _,p in ipairs(t.programs or {}) do
-            if p.rate and t.series[p.utilKey] then return p.utilKey end
-        end
-    end
-    return BW
+    return t.kind=="Servers" and TR or BW
+end
+
+local function rankedPrograms(t)
+    if t.rankedPrograms then return t.rankedPrograms end
+    local list={}
+    for i,p in ipairs(t.programs or {}) do list[i]=p end
+    table.sort(list,function(a,b)
+        if a.reserved==b.reserved then return a.index<b.index end
+        return a.reserved>b.reserved
+    end)
+    t.rankedPrograms=list
+    return list
 end
 
 local function chartOrder(t,key)
@@ -713,24 +717,17 @@ local function chartOrder(t,key)
         end
     end
     add(key)
-    local function addProgram(name)
-        local reserved=0
-        if t.series[BW] and not seen[BW] then reserved=reserved+1 end
-        if t.series[TR] and not seen[TR] then reserved=reserved+1 end
-        if #list<#ui.cards-reserved then add(name) end
-    end
     if t.kind=="Servers" then
-        for _,p in ipairs(t.programs or {}) do
-            if p.hasLoad then addProgram(p.loadKey) end
-        end
-        for _,p in ipairs(t.programs or {}) do
-            if not p.hasLoad and p.rate then addProgram(p.utilKey) end
-        end
+        if key~=BW then add(TR) end
+        for _,p in ipairs(t.rankedPrograms) do add(programMetric(p)) end
+    else
+        add(BW)
+        add(TR)
     end
-    add(BW)
-    add(TR)
     add("Wasted / tick")
-    for _,key in ipairs(t.names) do if key:find("produced_last_tick") then add(key) end end
+    if t.kind~="Servers" then
+        for _,key in ipairs(t.names) do if key:find("produced_last_tick") then add(key) end end
+    end
     for _,key in ipairs(t.names) do if key:find("^USE ") then add(key) end end
     add("Link average / tick")
     add("Link day high")
@@ -841,7 +838,9 @@ local function renderCards(t)
     local key=availableMetric(t,s.key)
     local requestedPort=portName(s.key)
     if not s.pin or not requestedPort or portName(key)==requestedPort then s.key=key end
-    if ui.chartKey~=key then
+    local programs=t.kind=="Servers" and rankedPrograms(t) or nil
+    if ui.chartKey~=key or ui.chartPrograms~=programs then
+        ui.chartPrograms=programs
         ui.chartKey,ui.chartOrder=key,{}
     end
     local ref=s.pin
@@ -889,7 +888,8 @@ local function renderCards(t)
             hint(card.title,tip(k).."\n"..context(t,k))
             hint(card.now,tip(k).."\n"..freshness(t,k))
             setText(card.now,stale(t,k) and "Stale" or "Now "..metricValue(t,k))
-            shadeText(card.now,compare and k==key and "sea" or tone(k,value(t,k)))
+            local colorKey=k==TR and BW or k
+            shadeText(card.now,compare and k==key and "sea" or tone(colorKey,value(t,colorKey)))
             if card.plot.painted~=data or card.plot.scale~=top then
                 local unit=k:find("%%") and "%" or ""
                 local summary=stamp((s.slot-W*s.bin+1)*5).." - now   |   "..(s.bin*5).."m per point"

@@ -82,11 +82,13 @@ assert(not card.limit.visible and card.plot.scale==15)
 for i=1,7 do
     local name="program "..i.." process_load"
     put(name,7)
-    dev.programs[i]={hasLoad=true,loadKey=name}
+    dev.programs[i]={host=dev,hasLoad=true,loadKey=name,reserved=i,index=i}
 end
+dev.rankedPrograms=nil
 open(dev.programs[1].loadKey)
 assert(not card.limit.visible and card.plot.scale==7)
-assert(ui.cards[4].key==BW and ui.cards[5].key==tr)
+assert(ui.cards[2].key==tr and ui.cards[3].key==dev.programs[7].loadKey)
+assert(ui.cards[5].key==dev.programs[5].loadKey)
 local dense="dense trace"
 for age=0,47 do writer(dev,s.slot-age,{})(dense,age%2) end
 open(dense)

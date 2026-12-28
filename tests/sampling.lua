@@ -23,7 +23,7 @@ s.fields.dns={"produced_last_tick"}
 dev.programs=nil
 sample(dev,s.slot)
 ui.rows[1].hit.press()
-assert(s.key=="dns [1] output %" and ui.cards[1].key==s.key)
+assert(s.key=="Traversals / tick" and ui.cards[2].key=="dns [1] output %")
 ui.toFleet.press()
 ui.statusButton.press()
 ui.pause.press()
