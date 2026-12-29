@@ -1,5 +1,19 @@
 local s=require("lib.state")
 local function log(x) print(tostring(x)) end
+-- LuaJIT Support 0.2.1 calls check_gdobject in __gc, even for a node
+-- recycled since its last read. Catch the error before it escapes __gc.
+-- Object is the GDObject metatable in this mod's private Lua state.
+local failedFinalizer
+if type(Object)=="table" and Object.__name=="GDObject" and type(Object.__gc)=="function" then
+    local finalize=Object.__gc
+    Object.__gc=function(obj)
+        local ok,err=pcall(finalize,obj)
+        if not ok and failedFinalizer==nil then failedFinalizer=err or true end
+    end
+    log("GDObject finalizer guard active")
+else
+    log("GDObject finalizer guard unavailable")
+end
 local function try(f,...)
     s.reads=s.reads+1
     local ok,v=pcall(f,...)
@@ -32,17 +46,23 @@ local function id(o) return call(o,"get_instance_id") end
 local function stopGC()
     if collectgarbage then collectgarbage("stop") end
 end
-local function settle(full)
-    if not collectgarbage then return end
+local function settle(full,step)
+    if not collectgarbage then return true end
     -- A removed device can invalidate a Godot wrapper before its finalizer runs.
     local ok,err
     if full then ok,err=pcall(collectgarbage,"collect")
-    else ok,err=pcall(collectgarbage,"step",8) end
+    else ok,err=pcall(collectgarbage,"step",step or 8) end
     collectgarbage("stop")
     if not ok and not s.gcWarning then
         s.gcWarning=true
         log("Lua cleanup failed: "..tostring(err))
     end
+    if failedFinalizer and not s.finalizerWarning then
+        s.finalizerWarning=true
+        log("caught GDObject finalizer error: "..tostring(failedFinalizer))
+    end
+    failedFinalizer=nil
+    return ok and err==true
 end
 -- Keep nodes out of engine-held closures. A rebuilt tile reuses one slot,
 -- but signals from the old tile must never invoke the new handler.
@@ -55,10 +75,13 @@ local function bind(handler,slot)
         if s.generation~=token or not s.active then return end
         local callback=s.callbacks[key]
         if not callback or callback.revision~=revision then return end
+        local outer=s.phase
+        s.phase="UI"
         stopGC()
         local ok,err=pcall(callback.run)
         if not ok then log("UI callback: "..tostring(err)) end
         settle()
+        s.phase=outer
     end)
 end
 

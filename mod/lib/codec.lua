@@ -170,7 +170,7 @@ end
 
 local function packChart(a)
     local data=a.data
-    if #data>5 and data==data:sub(1,1):rep(#data) then
+    if #data>5 and data:byte(1)==data:byte(-1) and data==data:sub(1,1):rep(#data) then
         local tok=a.dict and a.dict[data:byte(1)-32] or data:sub(1,1)
         return "C"..#data..":"..tok
     end

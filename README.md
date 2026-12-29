@@ -27,9 +27,9 @@ A network and program monitor for **Tower Networking Inc.** Open Big Beagle on t
 
 ## Install
 
-Big Beagle 0.2.0 targets Tower Networking Inc. 0.14.4 and [LuaJIT Support](https://github.com/treefarmer741/Tower-Networking-Inc-modding-kit) 0.2.1. Back up your save before trying this early release.
+Big Beagle 0.2.1 targets Tower Networking Inc. 0.14.4 and [LuaJIT Support](https://github.com/treefarmer741/Tower-Networking-Inc-modding-kit) 0.2.1. Back up your save before trying this early release.
 
-1. Close the game. Download `big-beagle-0.2.0.zip` from the release assets. GitHub's automatic source archives have a different folder layout.
+1. Close the game. Download `big-beagle-0.2.1.zip` from the release assets. GitHub's automatic source archives have a different folder layout.
 2. Extract the ZIP into `%APPDATA%\Godot\app_userdata\Tower Networking Inc\mods` on Windows. The manifest should be at `mods\big-beagle\mod.jsonc`. When upgrading, replace the previous `big-beagle` folder.
 3. Enable LuaJIT Support and Big Beagle in Mod Manager. If you used a development build, select the new version when updating the preset.
 4. Load a save, open the primary MobileOS computer and scroll to **Big Beagle**.
@@ -113,7 +113,7 @@ Use Python 3.13 from the repository root. Building requires only the standard li
 python build.py
 ```
 
-The installable archive is written to `dist/big-beagle-0.2.0.zip`. The builder packages the Lua source and manifest from `mod/` with this README, its screenshots and the license.
+The installable archive is written to `dist/big-beagle-0.2.1.zip`. The builder packages the Lua source and manifest from `mod/` with this README, its screenshots and the license.
 
 For tests, install the pinned LuaJIT binding in a virtual environment and run the suite against the built ZIP.
 
@@ -129,8 +129,8 @@ The tests run the packaged entry point against a mock Godot bridge. They cover d
 Update the version in `mod/mod.jsonc`, the startup message in `mod/lib/ui.lua` and the version examples above. Commit and push the changes. Once tests pass, push a matching tag.
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.2.1
+git push origin v0.2.1
 ```
 
 The release workflow checks the tag against the manifest, rebuilds the ZIP, runs the tests and attaches the tested ZIP to a GitHub release.

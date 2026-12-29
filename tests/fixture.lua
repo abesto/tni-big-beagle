@@ -1,4 +1,17 @@
 local wallMs,tickMs=0,200
+-- LuaJIT Support 0.2.1 exports the GDObject userdata metatable as Object.
+local prototype=newproxy(true)
+Object=getmetatable(prototype)
+local released,invalid=0,0
+local freed=setmetatable({},{__mode="k"})
+Object.__name="GDObject"
+Object.__gc=function(o)
+    if freed[o] then
+        invalid=invalid+1
+        error("Attempt to index object that is no longer valid.")
+    end
+    released=released+1
+end
 local monotonic={get_ticks_msec=function() return wallMs end}
 Time=monotonic
 Engine={}

@@ -102,7 +102,7 @@ local function tick(poll)
         s.minute,s.slot=now,math.floor(now/5)
     end
     -- Worker polls can skip every exact multiple of the retry interval.
-    local retry=#s.targets==0 and 30 or s.waiting and 120
+    local retry=#s.targets==0 and 30 or s.waiting and (s.retryDelay or 120)
     if not s.scan and not s.restore and (s.rescan or
         (retry and s.tick>=(s.lastScanTick or 0)+retry)) then
         s.rescan=nil
@@ -181,24 +181,68 @@ function on_game_state_ready()
     log("ready; JIT "..tostring(jit and jit.status and jit.status()))
     settle(true)
 end
+-- A sandbox cutoff can unwind past pcall. A surviving VM can detect it
+-- only when the host invokes another callback.
+local function recover()
+    local phase=s.phase
+    s.phase=nil
+    s.deviceList,s.linkList,s.world=nil,nil,nil
+    s.interruptions=(s.interruptions or 0)+1
+    if phase=="cleanup" then s.gcPasses=nil end
+    if phase==s.lastInterruption and s.tick-s.interruptedAt<=60 then
+        s.retryTicks=math.min(600,(s.retryTicks or 15)*2)
+        s.resumeAt=s.tick+s.retryTicks
+    else
+        s.retryTicks=nil
+    end
+    s.lastInterruption,s.interruptedAt=phase,s.tick
+    s.refresh,s.dirty=true,true
+    if phase=="tick" then
+        s.scan=nil
+        resetWorker()
+        scan()
+    end
+    log("interrupted "..phase.." callback at tick "..s.tick.."; retry in "..(s.retryTicks or 1).." ticks")
+end
+
+local function cleanTick(idle)
+    s.phase="cleanup"
+    local finished=settle(not s.active,idle and 32 or 8)
+    if finished and s.gcPasses then
+        s.gcPasses=s.gcPasses>1 and s.gcPasses-1 or nil
+    end
+    s.phase=nil
+end
+
 function on_game_tick(delta)
     if not s.active then return end
+    if s.phase then recover() return end
     s.tick=s.tick+1
+    if s.resumeAt then
+        if s.tick<s.resumeAt then return end
+        s.resumeAt=nil
+        s.interruptedAt=s.tick
+    end
     if not s.paused then
+        s.phase="clock"
         s.reads=0
         s.realMs=realMillis(delta)
         if not s.clockMode then
             s.clockMode=s.clock and "Time" or s.frame and "frames" or "delta"
             log("budget clock="..s.clockMode.." reads/sec="..config.readBudgets[s.budget])
         end
+        s.phase=nil
     end
     local poll=not s.paused and (not s.dueMs or s.realMs>=s.dueMs)
     -- Keep checking for a rebuilt desktop even when the worker is idle.
     if not poll and not s.restore and s.hooked and ui.ready and s.tick%60~=0 then
-        if not ui.open then return end
-        if s.tick%10~=0 and s.tick%3~=0 and not ui.restoreScroll
-            and (ui.hidden or not ui.colorQ[ui.colorAt]) then return end
+        if not ui.open or (s.tick%10~=0 and s.tick%3~=0 and not ui.restoreScroll
+            and (ui.hidden or not ui.colorQ[ui.colorAt])) then
+            if s.gcPasses then cleanTick(true) end
+            return
+        end
     end
+    s.phase="tick"
     stopGC()
     local ok,err=pcall(tick,poll)
     s.deviceList,s.linkList,s.world=nil,nil,nil
@@ -207,7 +251,7 @@ function on_game_tick(delta)
         display.cleanup()
         clearWorld()
     end
-    settle(not ok or not s.active)
+    cleanTick(not poll and not ui.open)
 end
 
 function on_save_import(data)
@@ -218,6 +262,7 @@ function on_save_import(data)
         save={prefs="",payload=""}
     end
     if s.active then
+        s.phase,s.resumeAt,s.lastInterruption=nil,nil,nil
         persistence.apply(save)
         s.byID,s.targets,s.scan={},{},nil
         s.list,s.groups,s.origin,s.target,s.pin=nil,nil,nil,nil,nil
@@ -234,8 +279,14 @@ end
 
 function on_save_export(data)
     if not s.active then return end
+    local outer=s.phase
+    s.phase="save"
+    -- Finish any in-flight GC cycle and one that sees the released payload.
+    s.gcPasses=2
     stopGC()
     local ok,err=pcall(persistence.export,data)
+    -- The host budgets serialization and finalizers together. Leave the
+    -- temporary strings for incremental cleanup on subsequent ticks.
+    s.phase=outer
     if not ok then log("save write failed: "..tostring(err)) end
-    settle(true)
 end

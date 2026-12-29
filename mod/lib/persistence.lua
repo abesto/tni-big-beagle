@@ -106,16 +106,17 @@ end
 
 local function export(data)
     local payload,raw=encode()
+    local key=s.pendingHistory and s.pendingFormat or HISTORY
+    data[key]=payload
+    for _,other in ipairs({LEGACY,V2,HISTORY}) do
+        if other~=key then data[other]="" end
+    end
     data[SETTINGS]=settings()
     data[STYLE]=config.chartStyles[s.chartStyle]
     local names={}
     for name in pairs(s.hiddenPrograms) do names[#names+1]=name end
     table.sort(names)
     data[HIDDEN]=table.concat(names,"\n")
-    local key=s.pendingHistory and s.pendingFormat or HISTORY
-    data[LEGACY]=key==LEGACY and payload or ""
-    data[V2]=key==V2 and payload or ""
-    data[HISTORY]=key==HISTORY and payload or ""
     local stats=raw and raw>0 and string.format(" (before packing %d, saving %.1f%%)",raw,100*(1-#payload/raw)) or ""
     log("saved "..#payload.." history bytes"..stats)
 end
@@ -323,6 +324,13 @@ local function restoreBatch()
             local stop=s.pendingHistory and s.pendingHistory:find("\n",scan.cursor,true)
             if not stop or scan.records>=config.saveTargets*config.saveSeries then
                 s.pendingHistory=nil
+                -- A removed device can leave a week of unmatched history.
+                -- Retry quickly during startup, then let manual scans bypass the delay.
+                if not s.waiting or scan.retryCount>0 then
+                    s.retryDelay=120
+                else
+                    s.retryDelay=math.min(3600,(s.retryDelay or 120)*2)
+                end
                 s.waiting=next(scan.waiting) and scan.waiting or nil
                 local total=scan.records+scan.retryCount
                 if total>0 then

@@ -7,7 +7,7 @@ local log=bridge.log
 -- getters/arrays, reserve room for UI, and admit at most one deep read per tick.
 local function resetWorker()
     s.jobs,s.pending,s.deviceJobs={},{},{}
-    s.restore,s.rescan=nil,nil
+    s.restore,s.rescan,s.retryDelay=nil,nil,nil
     s.stride,s.cool,s.pressure,s.nextSweep,s.nextDetail=1,0,0,0,0
     s.deepCost,s.cursor,s.backgroundAt=0,0,0
     s.portCursor,s.nextPorts=0,0

@@ -1640,7 +1640,7 @@ local function mount(screen)
     browse("fleet")
     ui.ready=true
     show(false)
-    log("Big Beagle 0.2.0 mounted: desktop tile"..
+    log("Big Beagle 0.2.1 mounted: desktop tile"..
         ", title="..(ui.font and "Tower Link" or "inherited")..
         ", data="..(ui.face or "inherited"))
 end
