@@ -4,7 +4,7 @@
 
 A network and program monitor for **Tower Networking Inc.** Open Big Beagle on the primary MobileOS computer to find saturated links, spot programs hitting their output limits, and see what happened while you were working on another floor.
 
-**[Download the latest release](https://github.com/abesto/tni-big-beagle/releases/latest)** · [Report an issue](https://github.com/abesto/tni-big-beagle/issues)
+**[Download the latest release](https://github.com/abesto/tni-big-beagle/releases/latest)** · [Changelog](https://github.com/abesto/tni-big-beagle/blob/main/CHANGELOG.md) · [Report an issue](https://github.com/abesto/tni-big-beagle/issues)
 
 | Network · 107 devices and links | Server · four hours on @a0xdns |
 | --- | --- |
@@ -126,14 +126,16 @@ The tests run the packaged entry point against a mock Godot bridge. They cover d
 
 ## Release
 
-Update the version in `mod/mod.jsonc`, the startup message in `mod/lib/ui.lua` and the version examples above. Commit and push the changes. Once tests pass, push a matching tag.
+Write player-facing changes under `## [Unreleased]` in [CHANGELOG.md](https://github.com/abesto/tni-big-beagle/blob/main/CHANGELOG.md). Use inline links in release notes. On release day, move the changes under a heading such as `## [0.2.1] - YYYY-MM-DD` with the actual date. Leave an empty Unreleased heading and update the comparison links at the bottom.
+
+Update the version in `mod/mod.jsonc`, the startup message in `mod/lib/ui.lua` and the version examples above. Preview the exact release text with `python release_notes.py v0.2.1`. Commit and push the changes. Once tests pass, push a matching tag.
 
 ```sh
 git tag v0.2.1
 git push origin v0.2.1
 ```
 
-The release workflow checks the tag against the manifest, rebuilds the ZIP, runs the tests and attaches the tested ZIP to a GitHub release.
+The release workflow checks the tag against the manifest, rebuilds and tests the ZIP, then publishes it with the matching changelog entry. A missing, duplicate, undated or empty entry stops the release.
 
 ## License
 
