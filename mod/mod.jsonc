@@ -1,31 +1,30 @@
 {
   "id": "big-beagle",
   "name": "Big Beagle",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "authors": [
     "abesto"
   ],
   "description": [
     "[font_size=22]Find the bottleneck in your tower.[/font_size]",
-    "Open Big Beagle on the primary MobileOS computer to find links that keep hitting capacity, spot programs hitting their output limits and see when traffic peaked.",
+    "Press F7 or open Big Beagle on the primary MobileOS computer to find links that keep hitting capacity, spot programs hitting their output limits and see when traffic peaked.",
     "",
-    "[b]Network[/b] shows how many traversals each router, switch, server or link uses per tick. Sort by current use, peak use or the number of five-minute slots that hit capacity. Choose a range from one hour to one week.",
+    "[b]Network[/b] shows how many traversals each router, switch, server or link uses per tick. Sort by current use, peak use or the number of five-minute slots that hit capacity. Choose a range from one hour to two weeks.",
     "",
     "[b]Programs[/b] groups programs by host. Open a server to see load where available, then output utilization. Rank individual programs in a flat list or hide a program across all hosts.",
     "",
-    "[b]History[/b] shows 4, 8 or 24 hours of in-game activity. Compare received and sent traffic per port. Pin a device to overlay its readings on another device. Choose bars, lines or steps. Hover for the time and peak.",
+    "[b]History[/b] shows 4, 8, 24 or 48 hours of in-game activity. Compare received and sent traffic per port. Pin a device to overlay its readings on another device. Choose bars, lines or steps. Hover for the time and peak.",
     "",
-    "Your save keeps your settings, up to 24 in-game hours of charts and up to a week of Peak and Full readings. Faster game speeds can leave gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
+    "Your save keeps your settings, up to 48 in-game hours of charts and up to two weeks of Peak and Full readings. Faster game speeds can leave gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
     "",
-    "Requires LuaJIT Support. Back up your save before enabling this early release."
+    "LuaJIT Support is no longer required. Back up your tower before upgrading. Older versions cannot read history saved by Big Beagle 0.3.0."
   ],
   "links": {
     "github": "https://github.com/abesto/tni-big-beagle",
     "issues": "https://github.com/abesto/tni-big-beagle/issues"
   },
   "dependencies": {
-    "tower-networking-inc": "~0.14.4",
-    "luajit-support": "~0.2.1"
+    "tower-networking-inc": "~0.14.4"
   },
   "dependencies_optional": {},
   "incompatibilities": {}

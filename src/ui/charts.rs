@@ -1,0 +1,588 @@
+use super::*;
+fn port(k: &str) -> Option<&str> {
+    k.strip_suffix(" rx / min")
+        .or_else(|| k.strip_suffix(" tx / min"))
+}
+fn nominal(t: &Target, k: &str) -> Option<f64> {
+    let latest = |key: &str| t.find(key)?.live;
+    match k {
+        TR | WASTE | "Link day high" | "Link average / tick" => latest(CAP),
+        "Link average ratio" | "Link peak ratio" => Some(1.),
+        "Device cpu_load" => latest("Device total_cpu_capacity"),
+        "Memory used" => latest("Memory capacity"),
+        _ if k.ends_with('%') => Some(100.),
+        _ => t
+            .programs
+            .iter()
+            .find(|p| k.strip_suffix("produced_last_tick") == Some(&p.prefix))
+            .and_then(|p| p.rate),
+    }
+}
+fn available_metric<'a>(t: &'a Target, first: &str) -> &'a str {
+    t.find(first)
+        .or_else(|| {
+            let name = port(first)?;
+            t.series.iter().find(|s| port(&s.key) == Some(name))
+        })
+        .or_else(|| t.find(TR))
+        .or_else(|| t.find(BW))
+        .or_else(|| t.series.first())
+        .map_or(TR, |s| s.key.as_str())
+}
+fn order(t: &Target, primary: &str, slot: i32, list: &mut Vec<String>) {
+    if list.first().is_some_and(|k| k != primary) || list.iter().any(|k| t.find(k).is_none()) {
+        list.clear()
+    }
+    if list.len() == 5 {
+        return;
+    }
+    let mut add = |k: &str| {
+        if list.len() < 5
+            && t.find(k).is_some()
+            && !list
+                .iter()
+                .any(|s| s == k || port(k).is_some() && port(k) == port(s))
+        {
+            list.push(k.into());
+        }
+    };
+    add(primary);
+    if primary != BW {
+        add(TR)
+    }
+    if t.kind == 6 {
+        let mut ps: Vec<_> = t.programs.iter().collect();
+        ps.sort_by(|a, b| b.cost.total_cmp(&a.cost));
+        for p in ps {
+            add(p.metric());
+        }
+    }
+    add(WASTE);
+    if t.kind != 6 {
+        for a in &t.series {
+            if a.key.contains("produced_last_tick") {
+                add(&a.key);
+            }
+        }
+    }
+    for a in &t.series {
+        if a.key.starts_with("USE ") {
+            add(&a.key);
+        }
+    }
+    add("Link average / tick");
+    add("Link day high");
+    let mut ports: Vec<_> = t.series.iter().filter(|a| port(&a.key).is_some()).collect();
+    ports.sort_by(|a, b| {
+        t.val(&b.key, slot)
+            .unwrap_or(-1.)
+            .total_cmp(&t.val(&a.key, slot).unwrap_or(-1.))
+            .then(a.key.cmp(&b.key))
+    });
+    for a in ports {
+        add(&a.key)
+    }
+}
+pub(crate) struct PlotCache {
+    slot: i32,
+    bin: i32,
+    plot: Plot,
+}
+
+#[derive(Default)]
+pub(super) struct Tips {
+    clock: (i32, i32, i32),
+    columns: Vec<(String, [Option<f64>; 48])>,
+    text: Vec<String>,
+}
+
+type Trace = (String, u32, Plot, Option<f64>, Option<f64>);
+impl Tips {
+    fn update(&mut self, slot: i32, minute: i32, bin: i32, series: &[Trace]) {
+        let clock = (slot, minute, bin);
+        if self.clock == clock
+            && self.columns.len() == series.len()
+            && self
+                .columns
+                .iter()
+                .zip(series)
+                .all(|((name, bins), s)| *name == s.0 && *bins == s.2.bins)
+        {
+            return;
+        }
+        self.clock = clock;
+        self.columns.truncate(series.len());
+        for (i, s) in series.iter().enumerate() {
+            if let Some((name, bins)) = self.columns.get_mut(i) {
+                name.clone_from(&s.0);
+                *bins = s.2.bins;
+            } else {
+                self.columns.push((s.0.clone(), s.2.bins));
+            }
+        }
+        self.text.resize_with(48, String::new);
+        for (i, tip) in self.text.iter_mut().enumerate() {
+            let end = slot - (47 - i as i32) * bin;
+            tip.clear();
+            write!(
+                tip,
+                "{} – {}",
+                stamp((end - bin + 1) * 5),
+                stamp((end * 5 + 4).min(minute))
+            )
+            .unwrap();
+            for (name, bins) in &self.columns {
+                write!(tip, "\n{}  {}", name, fmt(bins[i])).unwrap();
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Plot {
+    pub bins: [Option<f64>; 48],
+    pub peak: Option<f64>,
+    pub avg: Option<f64>,
+    pub p95: Option<f64>,
+    pub n: usize,
+    pub full: usize,
+}
+impl Plot {
+    fn tip(&self, key: &str, bin: i32, unit: &str) -> String {
+        let mut text = format!(
+            "{}/{} slots observed   Avg {}{unit}",
+            self.n,
+            48 * bin,
+            fmt(self.avg)
+        );
+        if fleet(key) {
+            write!(text, "   Full {}/{}", self.full, self.n).unwrap();
+        }
+        text
+    }
+    fn partial(&self, bin: i32) -> &'static str {
+        if self.n > 0 && self.n < (48 * bin) as usize {
+            "*"
+        } else {
+            ""
+        }
+    }
+}
+pub(super) fn plot(t: &Target, k: &str, slot: i32, bin: i32) -> Plot {
+    let source = t.find(k);
+    if let Some(s) = source {
+        if let Some(c) = s
+            .plot_cache
+            .borrow()
+            .as_ref()
+            .filter(|c| c.slot == slot && c.bin == bin)
+        {
+            return c.plot.clone();
+        }
+    }
+    let mut data = vec![];
+    let mut bins = [None::<f64>; 48];
+    let mut full = 0;
+    let tracks_full = fleet(k);
+    if let Some(s) = source {
+        for age in 0..48 * bin {
+            if let Some(v) = s
+                .at(slot - age)
+                .filter(|v| k != "Link average / tick" || *v >= 0.)
+            {
+                let b = &mut bins[47 - (age / bin) as usize];
+                *b = Some(b.unwrap_or(v).max(v));
+                data.push(v);
+                if tracks_full && v >= 100. {
+                    full += 1;
+                }
+            }
+        }
+    }
+    data.sort_unstable_by(f64::total_cmp);
+    let n = data.len();
+    let result = Plot {
+        bins,
+        peak: data.last().copied(),
+        avg: (n > 0).then(|| data.iter().sum::<f64>() / n as f64),
+        p95: (n > 0).then(|| data[(n * 95).div_ceil(100) - 1]),
+        n,
+        full,
+    };
+    if let Some(s) = source {
+        let fresh = PlotCache {
+            slot,
+            bin,
+            plot: result.clone(),
+        };
+        let mut cache = s.plot_cache.borrow_mut();
+        if let Some(old) = cache.as_deref_mut() {
+            *old = fresh;
+        } else {
+            *cache = Some(alloc::boxed::Box::new(fresh));
+        }
+    }
+    result
+}
+#[test]
+fn chart_cache_tracks_peaks_time_and_replay() {
+    let mut t = Target::default();
+    t.put(BW, 50, Some(80.));
+    assert_eq!(plot(&t, BW, 50, 1).bins[47], Some(80.));
+    t.put(BW, 50, Some(40.));
+    assert!(t.find(BW).unwrap().plot_cache.borrow().is_some());
+    assert_eq!(plot(&t, BW, 50, 1).peak, Some(80.));
+    t.put(BW, 50, Some(90.));
+    assert!(t.find(BW).unwrap().plot_cache.borrow().is_none());
+    assert_eq!(plot(&t, BW, 50, 1).peak, Some(90.));
+    assert_eq!(plot(&t, BW, 51, 1).bins[46], Some(90.));
+    assert_eq!(plot(&t, BW, 51, 2).bins[47], Some(90.));
+    let mut old = Series::new(BW);
+    old.put(49, 120.);
+    t.series[0].merge(old);
+    assert_eq!(plot(&t, BW, 51, 2).peak, Some(120.));
+}
+#[test]
+fn tooltip_cache_tracks_reference_and_clock() {
+    let mut tips = Tips::default();
+    let mut traces = vec![(
+        "Now".into(),
+        SEA,
+        plot(&Target::default(), BW, 50, 1),
+        None,
+        None,
+    )];
+    tips.update(50, 250, 1, &traces);
+    let initial = tips.text.clone();
+    tips.update(50, 250, 1, &traces);
+    assert_eq!(initial, tips.text);
+    tips.update(50, 251, 1, &traces);
+    assert_ne!(initial[47], tips.text[47]);
+    traces[0].0 = "Reference".into();
+    traces[0].2.bins[46] = Some(99.);
+    tips.update(50, 251, 1, &traces);
+    assert!(tips.text[46].contains("Reference  99"));
+}
+#[test]
+fn direction_specific_chart_stats() {
+    let mut t = Target::default();
+    t.put("A rx / min", 1, Some(120.));
+    t.put("A tx / min", 1, Some(4.));
+    t.put("A tx / min", 2, Some(8.));
+    t.put(BW, 1, Some(100.));
+    let rx = plot(&t, "A rx / min", 2, 1);
+    let tx = plot(&t, "A tx / min", 2, 1);
+    assert!(!rx.tip("A rx / min", 1, "").contains("Full"));
+    assert!(tx
+        .tip("A tx / min", 1, "")
+        .contains("2/48 slots observed   Avg 6"));
+    assert_eq!(tx.p95, Some(8.));
+    assert!(plot(&t, BW, 2, 1).tip(BW, 1, "%").contains("Full 1/1"));
+}
+impl App {
+    pub(crate) fn charts(&mut self) {
+        let t = &self.targets[&self.ui.target];
+        let u = &mut self.ui;
+        let bin = self.settings.bin;
+        let reference = self.targets.get(&u.pin).filter(|p| p.id != t.id);
+        field(31, "< Back to fleet", SKY, "");
+        field(32, "Metrics", WHITE, "Find a port, program or counter");
+        field(
+            34,
+            STYLES[self.settings.style],
+            WHITE,
+            "Cycle Auto, Bars, Lines and Steps",
+        );
+        field(
+            35,
+            if u.pin == 0 {
+                "Pin"
+            } else if u.pin == t.id {
+                "Unpin"
+            } else {
+                "Clear pin"
+            },
+            WHITE,
+            "Pin a reference, then open another target with the same metric",
+        );
+        field(
+            33,
+            &format!("{}h", bin * 4),
+            WHITE,
+            "Cycle all device charts",
+        );
+        if !t.link {
+            field(
+                36,
+                if u.copied <= self.tick {
+                    "Copy"
+                } else if u.copy_ok {
+                    "Copied"
+                } else {
+                    "Failed"
+                },
+                WHITE,
+                "Add this device to the game clipboard.",
+            );
+        }
+        field(
+            51,
+            &t.title(),
+            SEA,
+            if t.capped {
+                "Series limit reached"
+            } else {
+                &t.hint
+            },
+        );
+        if !t.info.is_empty() {
+            field(52, &t.info, MUTED, &t.hint);
+        }
+        let primary = available_metric(t, &u.key);
+        // Keep a pinned port request alive while waiting for either direction.
+        if primary != u.key
+            && (u.pin == 0 || port(&u.key).is_none() || port(&u.key) == port(primary))
+        {
+            u.key = primary.into();
+        }
+        order(t, primary, self.slot, &mut u.order);
+        if u.order.is_empty() {
+            field(53, "Waiting for the first reading…", MUTED, "");
+        }
+        for (index, key) in u.order.iter().enumerate() {
+            let pair = port(key);
+            let keys = if let Some(p) = pair {
+                vec![format!("{p} rx / min"), format!("{p} tx / min")]
+            } else {
+                vec![key.clone()]
+            };
+            let mut series = vec![];
+            for (j, target) in [Some(t), reference.filter(|_| index == 0)]
+                .into_iter()
+                .enumerate()
+            {
+                if let Some(host) = target {
+                    if j == 1 && !keys.iter().any(|k| host.find(k).is_some()) {
+                        continue;
+                    }
+                    for (i, k) in keys.iter().enumerate() {
+                        let name = if pair.is_some() {
+                            if i == 0 {
+                                "RX"
+                            } else {
+                                "TX"
+                            }
+                        } else {
+                            "Now"
+                        };
+                        let name = if j == 0 {
+                            name.into()
+                        } else {
+                            format!("{} {name}", host.addr)
+                        };
+                        series.push((
+                            name,
+                            [SEA, GOLD, LILAC, PINK][j * 2 + i],
+                            plot(host, k, self.slot, bin),
+                            host.val(k, self.slot),
+                            nominal(host, k),
+                        ));
+                    }
+                }
+            }
+            let limit = series[0].4;
+            let pinned = series
+                .get(1)
+                .and_then(|s| s.4)
+                .filter(|v| Some(*v) != limit);
+            let top = series
+                .iter()
+                .flat_map(|s| [s.2.peak, s.4])
+                .flatten()
+                .fold(0f64, f64::max);
+            let scale = if top > 0. { top } else { 1. };
+            let style = match self.settings.style {
+                0 if series.len() == 1 => 1,
+                0 => 3,
+                x => x,
+            };
+            let n = 390 + index as i32 * 10;
+            show(n);
+            let unit = if key.contains('%') { "%" } else { "" };
+            let title = pair.map_or_else(
+                || {
+                    key.replace(" produced_last_tick", " output / tick")
+                        .replace(" process_load", " load")
+                        .replace(" output %", " utilization %")
+                },
+                |p| format!("{p}   RX / TX per min"),
+            );
+            let hint = if matches!(key.as_str(), TR | BW | CAP | WASTE) || key.starts_with("Link ")
+            {
+                format!(
+                    "{key}\n{} traversals/tick   |   {} used",
+                    metric(t, TR, self.slot),
+                    pct(t.val(BW, self.slot))
+                )
+            } else {
+                metric_tip(key).into()
+            };
+            field(n + 1, &title, WHITE, &hint);
+            if let Some(limit) = limit {
+                field(
+                    n + 2,
+                    &format!("Nominal {}{unit}", fmt(Some(limit))),
+                    MUTED,
+                    "Current nominal maximum",
+                );
+            }
+            if pair.is_some() {
+                field(
+                    n + 2,
+                    &format!("0 - {}", fmt(Some(scale))),
+                    MUTED,
+                    "Shared RX and TX scale",
+                );
+                for j in 0..2 {
+                    let (name, color, p, _, _) = &series[j];
+                    field(
+                        n + 3 + j as i32,
+                        &format!(
+                            "{name} {}   Peak{} {}   P95 {}",
+                            metric(t, &keys[j], self.slot),
+                            p.partial(bin),
+                            fmt(p.peak),
+                            fmt(p.p95)
+                        ),
+                        *color,
+                        &p.tip(&keys[j], bin, ""),
+                    );
+                }
+            } else {
+                let p = &series[0].2;
+                let tip = p.tip(key, bin, unit);
+                let now = if stale(t, key, self.slot) {
+                    String::from("Stale")
+                } else {
+                    format!("Now {}", metric(t, key, self.slot))
+                };
+                field(
+                    n + 3,
+                    &now,
+                    if key == TR {
+                        tone(t.val(BW, self.slot))
+                    } else if key.contains('%') {
+                        tone(series[0].3)
+                    } else {
+                        SKY
+                    },
+                    &tip,
+                );
+                let star = p.partial(bin);
+                field(
+                    n + 4,
+                    &format!(
+                        "Peak{star} {}{unit}   P95 {}{unit}   |   0 - {}{unit}",
+                        fmt(p.peak),
+                        fmt(p.p95),
+                        fmt(Some(scale))
+                    ),
+                    MUTED,
+                    &tip,
+                );
+            }
+            if let Some(host) = reference.filter(|_| index == 0) {
+                show(n + 5);
+                let label = if series.len() == keys.len() {
+                    "No series".into()
+                } else if pair.is_some() {
+                    field(
+                        60,
+                        &format!("TX {}", metric(host, &keys[1], self.slot)),
+                        PINK,
+                        "",
+                    );
+                    format!("RX {}", metric(host, &keys[0], self.slot))
+                } else {
+                    let mut label = metric(host, key, self.slot);
+                    if let Some(v) = series[1].4 {
+                        write!(label, "   Nominal {}{unit}", fmt(Some(v))).unwrap();
+                    }
+                    label
+                };
+                field(
+                    n + 6,
+                    &format!("Pin  {label}   {}", host.title()),
+                    LILAC,
+                    &host.info,
+                );
+            }
+            let base = 85;
+            let line = |x, y, w, h, weight, c| unsafe {
+                gd_line(index as i32, x - 16, y, w, h, weight, c)
+            };
+            let tips = &mut u.tips[index];
+            tips.update(self.slot, self.minute, bin, &series);
+            for (i, tip) in tips.text.iter().enumerate() {
+                field(440 + index as i32 * 48 + i as i32, "", WHITE, tip);
+            }
+            for (j, (_, color, p, _, _)) in series.iter().enumerate() {
+                let mut prev = None;
+                for (i, b) in p.bins.iter().enumerate() {
+                    let Some(v) = b else {
+                        prev = None;
+                        continue;
+                    };
+                    let x = 16 + i as i32 * 16;
+                    let yy = base - (v / scale * 83.).clamp(0., 83.) as i32;
+                    match style {
+                        1 => {
+                            let w = 14 / series.len() as i32;
+                            line(
+                                x + 1 + j as i32 * w,
+                                yy,
+                                w - 1,
+                                0,
+                                (base - yy).max(2),
+                                *color,
+                            );
+                        }
+                        2 => {
+                            if let Some(last) = prev {
+                                line(x - 8, last, 16, yy - last, 2, *color)
+                            }
+                            line(x + 7, yy, 3, 0, 3, *color);
+                        }
+                        _ => {
+                            if let Some(last) = prev {
+                                if yy != last {
+                                    line(x, last, 0, yy - last, 2, *color)
+                                }
+                            }
+                            line(x, yy, 16, 0, 2, *color);
+                        }
+                    }
+                    prev = Some(yy);
+                }
+            }
+            if let Some(v) = pinned {
+                line(16, base - (v / scale * 83.) as i32, 768, 0, 1, LILAC)
+            }
+            if let Some(v) = limit {
+                line(16, base - (v / scale * 83.) as i32, 768, 0, 1, RED)
+            }
+            let start = (self.slot - 48 * bin + 1) * 5;
+            for (j, m) in [start, start + 120 * bin, self.minute]
+                .into_iter()
+                .enumerate()
+            {
+                field(
+                    n + 7 + j as i32,
+                    &if m < 0 { " ".into() } else { stamp(m) },
+                    MUTED,
+                    "",
+                );
+            }
+        }
+    }
+}

@@ -1,4 +1,8 @@
 /dist/
+/build/
+/.sdk/
+/.kit/
+*.elf
 .venv/
 __pycache__/
 *.py[cod]

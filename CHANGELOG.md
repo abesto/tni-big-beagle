@@ -4,6 +4,34 @@ Big Beagle follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+Big Beagle 0.3.0 is a full rewrite. Rust handles sampling, history and charts, and C++ connects the mod to the game and its UI. You no longer need LuaJIT Support. The rewrite collects data **roughly four times as fast** as the Lua version in benchmarks.
+
+### Upgrading from Lua
+
+**0.2.1 was the last Lua release.** Big Beagle 0.3.0 imports your history and settings automatically. Older versions cannot read history saved by 0.3.0.
+
+1. **Back up your tower before playing.** An autosave can write the new format before you save manually.
+2. Close the game and move the old `big-beagle` folder outside `mods`. Both versions use the same mod ID. Extract `big-beagle-0.3.0.zip` into `mods`.
+3. Select Big Beagle 0.3.0 in your Mod Manager preset. You can disable LuaJIT Support if no other mods need it.
+4. Load your tower and check that a familiar device still shows its history.
+
+To go back, reinstall the Lua version, enable LuaJIT Support and load the backup you made before upgrading.
+
+### Added
+
+- **F7** opens Big Beagle on the primary MobileOS computer.
+
+### Changed
+
+- More compact storage doubles the history Big Beagle can keep within the same save limit. Device charts go from 24 to **48 in-game hours**, and **Peak** and **Full** go from one to **two in-game weeks**.
+- **Sampling budget** sets roughly how many values Big Beagle can read from the whole tower per real second. A lower budget can leave gaps in charts or miss short spikes. A higher budget uses more CPU time and can lower your FPS.
+
+  The Rust and C++ rewrite makes sampling more efficient, so the default rose from 1,500 to **4,000 reads per second** and the maximum from 4,000 to **6,000**. Existing saves keep their selected budget.
+
+  Start at **4,000**. If you see gaps in a large tower or at high game speed, try **6,000**. If you lose FPS, lower **Budget** under **Status** one step at a time.
+
 ## [0.2.1] - 2026-12-29
 
 ### Fixed
@@ -41,7 +69,8 @@ Big Beagle follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Sort the fleet by utilization, peaks or saturation. Open a device for historical charts and pin it for comparison.
 - Adjust the sampling budget and save up to four in-game hours of selected readings.
 
-[Unreleased]: https://github.com/abesto/tni-big-beagle/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/abesto/tni-big-beagle/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/abesto/tni-big-beagle/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/abesto/tni-big-beagle/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/abesto/tni-big-beagle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/abesto/tni-big-beagle/releases/tag/v0.1.0
