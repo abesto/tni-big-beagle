@@ -4,6 +4,8 @@ Big Beagle follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
 ### Fixed
 
 - Catch cleanup errors when the game recycles a device that Big Beagle recently sampled.
@@ -39,6 +41,7 @@ Big Beagle follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Sort the fleet by utilization, peaks or saturation. Open a device for historical charts and pin it for comparison.
 - Adjust the sampling budget and save up to four in-game hours of selected readings.
 
-[Unreleased]: https://github.com/abesto/tni-big-beagle/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/abesto/tni-big-beagle/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/abesto/tni-big-beagle/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/abesto/tni-big-beagle/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/abesto/tni-big-beagle/releases/tag/v0.1.0
