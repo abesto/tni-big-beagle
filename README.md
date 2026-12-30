@@ -27,13 +27,13 @@ A network and program monitor for **Tower Networking Inc.** Press **F7** or open
 
 ## Install
 
-Big Beagle **0.3.0** targets **Tower Networking Inc. 0.14.4**. The ZIP includes everything you need to run the mod.
+Big Beagle **0.3.1** targets **Tower Networking Inc. 0.14.4**. The ZIP includes everything you need to run the mod.
 
-1. Close TNI. Download **`big-beagle-0.3.0.zip`** from the [release assets](https://github.com/abesto/tni-big-beagle/releases/tag/v0.3.0). The automatic source archives omit the executable.
+1. Close TNI. Download **`big-beagle-0.3.1.zip`** from the [release assets](https://github.com/abesto/tni-big-beagle/releases/tag/v0.3.1). The automatic source archives omit the executable.
 2. Extract the ZIP into `%APPDATA%\Godot\app_userdata\Tower Networking Inc\mods` on Windows. Check that `entry.elf` and `mod.jsonc` sit directly inside `mods\big-beagle`.
-3. Start TNI and enable **Big Beagle 0.3.0** in your Mod Manager preset. Load a tower and press **F7** or click **Big Beagle** on the primary MobileOS desktop.
+3. Start TNI and enable **Big Beagle 0.3.1** in your Mod Manager preset. Load a tower and press **F7** or click **Big Beagle** on the primary MobileOS desktop.
 
-Big Beagle keeps monitoring when you close the app. It works on disconnected devices and needs no collector server, network bandwidth or Rocket Store purchase.
+Click **Close application** to return to the MobileOS desktop. Big Beagle keeps monitoring in the background. It works on disconnected devices and needs no collector server, network bandwidth or Rocket Store purchase.
 
 ## Find a bottleneck
 
@@ -106,7 +106,7 @@ bash build.sh
 python3 package.py
 ```
 
-The first build fetches the Godot Sandbox SDK and TNI modding kit. Set `SDK` and `KIT` to use local checkouts. The output is `dist/big-beagle-0.3.0.zip`. See [SDK-LICENSE](SDK-LICENSE) for the bundled SDK license.
+The first build fetches the Godot Sandbox SDK and TNI modding kit. Set `SDK` and `KIT` to use local checkouts. The output is `dist/big-beagle-0.3.1.zip`. See [SDK-LICENSE](SDK-LICENSE) for the bundled SDK license.
 
 For the [regression suite](tests/REGRESSIONS.md), use a full Git clone with the 0.2.1 commit available. The suite extracts that release into `build/legacy` and generates saves using its Lua code. It checks migration, the dashboard, Base64 transport and both ZIPs. The profiler ZIP is for local diagnostics only.
 
@@ -119,7 +119,7 @@ bash tests/check.sh
 
 ## Release
 
-Update `mod/mod.jsonc` and the version references above. Move player-facing changes from Unreleased to a dated section in [CHANGELOG.md](CHANGELOG.md) and update its comparison links. Preview the notes with `python release_notes.py v0.3.0`. Check the MobileOS launcher, history import, save, reload and shutdown in TNI before tagging. Pushing a matching `vMAJOR.MINOR.PATCH` tag runs the suite and publishes only the release ZIP with those notes.
+Update `mod/mod.jsonc` and the version references above. Move player-facing changes from Unreleased to a dated section in [CHANGELOG.md](CHANGELOG.md) and update its comparison links. Preview the notes with `python release_notes.py v0.3.1`. Check the MobileOS launcher, history import, save, reload and shutdown in TNI before tagging. Pushing a matching `vMAJOR.MINOR.PATCH` tag runs the suite and publishes only the release ZIP with those notes.
 
 ## License
 

@@ -297,6 +297,7 @@ static V on_game_tick(double)
     {
         printf("Interrupted callback, suspending Big Beagle until restart\n");
         active = false;
+        show(false);
         return Nil;
     }
     // The read budget and device deadlines use wall time, independent of FPS.
@@ -358,6 +359,8 @@ static V on_game_tick(double)
             show(false);
             action = 2;
         }
+        else
+            syncCloseTarget();
     }
     top = 1;
     hold(*world);

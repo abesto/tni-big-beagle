@@ -1,4 +1,8 @@
 static Id root, panelId, grid, tile, screen, pane, home, scroll, search;
+static Id mobileOS, closeTarget;
+static bool capturingClose, renamedClose;
+static constexpr auto desktopCaption = "Close MobileOS";
+static constexpr auto appCaption = "Close application";
 static int inset, pendingInset;
 static Str displayedQuery;
 static bool opened, active;
@@ -148,6 +152,74 @@ static bool rowReady(Object edit)
 {
     return opened && !painting && !needsRender && edit.is_valid() && str(edit.get("text")) == displayedQuery;
 }
+// MobileOS still sees the desktop underneath our panel. Catch pointer presses
+// on the primary activator without changing its signals or foreground app.
+static void syncCloseTarget()
+{
+    auto os = opened ? resolve(mobileOS) : Object(0);
+    bool capture = opened && os.is_valid() && bool(os.get("showing"));
+    if (capture == capturingClose)
+        return;
+    capturingClose = capture;
+    auto target = resolve(closeTarget);
+    if (capture && !target.is_valid())
+    {
+        auto control = object(os.get("activator_control"));
+        if (!control.is_valid())
+        {
+            printf("Big Beagle: MobileOS activator unavailable\n");
+            return;
+        }
+        auto button = object(control.get("activate_button"));
+        if (!button.is_valid())
+        {
+            auto phone = object(control("find_child", "*Activator*", true, false));
+            if (phone.is_valid())
+                button = object(phone.get("activate_button"));
+        }
+        if (!button.is_valid())
+        {
+            auto candidate = object(control("find_child", "*Button*", true, false));
+            if (!candidate.is_valid() || str(candidate.get("text")) != desktopCaption)
+            {
+                printf("Big Beagle: no close button under %s (candidate %s)\n",
+                       str(control.get("name")).c_str(),
+                       candidate.is_valid() ? str(candidate.get("name")).c_str() : "missing");
+                return;
+            }
+            button = candidate;
+        }
+        target = make("Button", button);
+        closeTarget = ident(target);
+        target.set("self_modulate", Color(1, 1, 1, 0));
+        target.set("focus_mode", 0);
+        target.set("mouse_filter", 0);
+        fill(target);
+        bind(target, 2);
+        printf("Big Beagle: bound Close MobileOS on %s\n", str(button.get("name")).c_str());
+    }
+    if (!target.is_valid())
+        return;
+    target.set("visible", capture);
+    auto button = object(target("get_parent"));
+    if (!button.is_valid())
+        return;
+    auto text = str(button.get("text"));
+    if (capture)
+    {
+        renamedClose = text == desktopCaption;
+        if (renamedClose)
+            button.set("text", appCaption);
+    }
+    else if (renamedClose && text == appCaption)
+    {
+        // A native app can take over the same caption before we notice it.
+        auto main = resolve(pane);
+        auto fg = main.is_valid() ? ident(object(main.get("current_foreground_app"))) : 0;
+        if (!fg || fg == home)
+            button.set("text", desktopCaption);
+    }
+}
 static void show(bool yes)
 {
     auto panel = resolve(root);
@@ -157,10 +229,13 @@ static void show(bool yes)
         panel.set("visible", opened);
     if (opened)
         home = ident(object(main.get("current_foreground_app")));
+    syncCloseTarget();
 }
 static void clear_ui()
 {
-    for (auto id : {tile, root})
+    opened = false;
+    syncCloseTarget();
+    for (auto id : {tile, root, closeTarget})
     {
         auto o = resolve(id);
         if (o.is_valid())
@@ -173,12 +248,14 @@ static void clear_ui()
     stage = 0;
     built = false;
     generation++;
-    opened = painting = false;
+    painting = false;
     previousMode = 0;
     needsRender = false;
     restoreScroll = false;
     pending = 0;
     root = panelId = tile = grid = pane = screen = scroll = search = 0;
+    mobileOS = closeTarget = 0;
+    renamedClose = false;
     inset = pendingInset = 0;
 }
 static bool mount(Object world)
@@ -207,6 +284,7 @@ static bool mount(Object world)
         bool(oldTile("is_inside_tree")) && bool(oldRoot("is_inside_tree")))
         return true;
     clear_ui();
+    mobileOS = ident(os);
     pane = ident(main);
     grid = ident(g);
     screen = ident(s);

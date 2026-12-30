@@ -1,7 +1,7 @@
 {
   "id": "big-beagle",
   "name": "Big Beagle",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "authors": [
     "abesto"
   ],
@@ -17,7 +17,7 @@
     "",
     "Your save keeps your settings, up to 48 in-game hours of charts and up to two weeks of Peak and Full readings. Faster game speeds can leave gaps. Big Beagle monitors disconnected devices too and uses no network bandwidth.",
     "",
-    "LuaJIT Support is no longer required. Back up your tower before upgrading. Older versions cannot read history saved by Big Beagle 0.3.0."
+    "LuaJIT Support is no longer required. Back up your tower before upgrading. Big Beagle 0.2.1 and earlier cannot read history saved by 0.3.x."
   ],
   "links": {
     "github": "https://github.com/abesto/tni-big-beagle",

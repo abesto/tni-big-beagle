@@ -30,6 +30,7 @@ struct Array : std::vector<Str>
         push_back(s);
     }
 };
+static std::map<int64_t, int64_t> pressed;
 struct V
 {
     int64_t n = 0;
@@ -65,9 +66,11 @@ struct V
     {
         return xy;
     }
-    V operator()(Str method, V) const
+    V operator()(Str method, V callback) const
     {
         assert(method == "connect");
+        if (n)
+            pressed[n] = callback.n;
         return {};
     }
 };
@@ -97,6 +100,8 @@ struct Object : V
         if (!is_valid())
             fprintf(stderr, "stale %lld key %s\n", (long long)n, key.c_str());
         assert(is_valid());
+        if (key == "pressed")
+            return n;
         return tree[n][key];
     }
     void set(Str key, V v) const
@@ -120,6 +125,8 @@ struct Object : V
         assert(is_valid());
         if (method == "get_state")
             return n;
+        if (method == "get_parent")
+            return get("parent");
         if (method == "get_node_count")
             return 1;
         if (method == "get_node_property_count")
@@ -285,15 +292,46 @@ static void dashboard()
     assert(!opened);
     auto gen = int64_t(generation) << 32;
     auto old = tile;
+    tree[2]["activator_control"] = 10;
+    tree[10]["activate_button"] = 11;
+    tree[11]["text"] = "Close MobileOS";
+    tree[2]["secmon_control"] = 12;
+    tree[12]["activate_button"] = 13;
+    tree[13]["text"] = "Close MobileOS";
+    show(true);
+    assert(!closeTarget); // F7 while the display is tucked away
+    tree[2]["showing"] = true;
+    syncCloseTarget();
+    auto hit = closeTarget;
+    assert(hit && tree[hit]["parent"].n == 11 && tree[hit]["visible"].n);
+    assert(tree[11]["text"].s == "Close application" && tree[13]["text"].s == "Close MobileOS");
+    tree[2]["showing"] = false;
+    syncCloseTarget();
+    assert(!tree[hit]["visible"].n);
+    assert(tree[11]["text"].s == "Close MobileOS");
+    show(false);
+    tree[2]["showing"] = true;
     for (int i = 0; i < 3; i++)
     {
         signal_action(gen | 1);
         assert(pending == 1);
         show(true);
         assert(opened && tree[root]["visible"].n);
+        assert(closeTarget == hit && tree[hit]["visible"].n);
+        assert(tree[11]["text"].s == "Close application");
+        signal_action(pressed.at(hit));
+        assert(pending == 2 && !pressed.contains(11) && !pressed.contains(13));
         show(false);
+        assert(!tree[hit]["visible"].n);
+        assert(tree[11]["text"].s == "Close MobileOS");
         assert(!opened && !tree[root]["visible"].n && tile == old);
     }
+    show(true);
+    tree[4]["current_foreground_app"] = 9;
+    show(false);
+    assert(tree[11]["text"].s == "Close application");
+    tree[4]["current_foreground_app"] = 0;
+    tree[11]["text"] = "Close MobileOS";
     assert(!tree[hoverIds[0]]["visible"].n && tree[hoverIds[0]]["mouse_filter"].n == 2);
     hover_row(gen | 65536);
     assert(tree[hoverIds[0]]["visible"].n && prop(102, "mouse_filter").n == 1);
@@ -330,6 +368,8 @@ static void dashboard()
     tree[tile]["detached"] = 1;
     allowSystem = allowTitle = false;
     assert(mount(world) && tile != old && !tree.contains(old));
+    assert(!tree.contains(hit) && !closeTarget);
+    assert(tree[11]["text"].s == "Close MobileOS");
     build();
     assert(!titleFont && !dataFont && !acceptMono(resolve(8)));
     signal_action(gen | 1);
