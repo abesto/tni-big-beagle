@@ -138,6 +138,33 @@ impl App {
         ));
     }
     fn restore(t: &mut Target, record: Series) -> usize {
+        // Live samples can arrive before the saved capacity record.
+        if t.link && record.key == CAP {
+            // Saves from before resize tracking still have capacity observations.
+            if let Some(latest) = record.at(record.last).filter(|v| *v > 0.) {
+                let mut at = record.last;
+                for slot in (0.max(record.last - KEEP + 1)..record.last).rev() {
+                    if let Some(cap) = record.at(slot).filter(|v| *v > 0.) {
+                        if cap != latest {
+                            if at > t.full_since() {
+                                t.resize(at, false);
+                            }
+                            break;
+                        }
+                        at = slot;
+                    }
+                }
+            }
+            if let Some(live) = t.find(CAP) {
+                let first = (record.last.max(live.last - KEEP + 1)..=live.last)
+                    .find(|&slot| live.at(slot).is_some());
+                if let Some(slot) = first {
+                    if record.at(record.last) != live.at(slot) && slot >= t.full_since() {
+                        t.resize(slot, slot == record.last);
+                    }
+                }
+            }
+        }
         if let Some(s) = t.series.iter_mut().find(|s| s.key == record.key) {
             s.merge(record);
         } else if t.series.len() < 96 {

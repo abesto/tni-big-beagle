@@ -167,13 +167,26 @@ fn row_keys(p: Option<&Program>, load: bool) -> (&str, &str) {
         None => (TR, BW),
     }
 }
+impl Target {
+    fn resized_full(&self, slot: i32, width: i32) -> Option<(usize, usize)> {
+        if !self.link || width == 0 {
+            return None;
+        }
+        let since = self.full_since();
+        if since == 0 || since <= slot - width {
+            return None;
+        }
+        let (_, full, seen) = self.find(BW)?.recent(slot, (slot - since + 1).max(0));
+        Some((full, seen))
+    }
+}
 fn cells(
     t: &Target,
     p: Option<&Program>,
     slot: i32,
     width: i32,
     load: bool,
-) -> ([Option<f64>; 6], Option<f64>, usize, usize) {
+) -> ([Option<f64>; 6], Option<f64>, usize, usize, usize) {
     let value = |k: &str| t.val(k, slot);
     let (used, k) = row_keys(p, load);
     let cap = match p {
@@ -181,7 +194,14 @@ fn cells(
         Some(p) => p.rate,
         None => value(CAP),
     };
-    let (peak, full, n) = t.find(k).map(|a| a.recent(slot, width)).unwrap_or_default();
+    let history = t.find(k);
+    let (peak, mut full, mut n) = history.map(|a| a.recent(slot, width)).unwrap_or_default();
+    let coverage = n;
+    if p.is_none() {
+        if let Some(counts) = t.resized_full(slot, width) {
+            (full, n) = counts;
+        }
+    }
     (
         [
             None,
@@ -194,6 +214,7 @@ fn cells(
         cap,
         full,
         n,
+        coverage,
     )
 }
 impl App {
@@ -378,7 +399,7 @@ impl App {
         if u.mode == 2 {
             if let Some(t) = self.targets.get(&u.target) {
                 for a in &t.series {
-                    if matches(&a.key) {
+                    if a.key != RESIZE && matches(&a.key) {
                         rows.push(Row {
                             id: t.id,
                             title: a.key.clone(),
@@ -888,11 +909,22 @@ impl App {
                 );
                 continue;
             }
-            let (v, cap, f, n) = cells(t, p, self.slot, self.width(), u.load);
+            let (v, cap, f, n, coverage) = cells(t, p, self.slot, self.width(), u.load);
             let (used, percent) = row_keys(p, u.load);
-            let mut details = format!("{tip}\n{n}/{} slots observed   |   {f} full", self.width());
+            let mut details = format!(
+                "{tip}\n{coverage}/{} slots observed   |   {f} full",
+                self.width()
+            );
             if n > 0 {
                 write!(details, " ({})", pct(Some(100. * f as f64 / n as f64))).unwrap();
+            }
+            if t.link && t.full_since() > self.slot - self.width() && t.full_since() > 0 {
+                write!(
+                    details,
+                    "\nFull from {} after resize. Peak covers the selected range.",
+                    stamp(t.full_since() * 5)
+                )
+                .unwrap();
             }
             let vals = [
                 if v[1].is_none() && stale(t, used, self.slot) {
@@ -910,7 +942,7 @@ impl App {
                 format!(
                     "{}{}",
                     pct(v[3]),
-                    if n > 0 && n < self.width() as usize {
+                    if coverage > 0 && coverage < self.width() as usize {
                         "*"
                     } else {
                         ""

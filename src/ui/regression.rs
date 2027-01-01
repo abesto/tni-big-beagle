@@ -97,6 +97,51 @@ fn strokes(card: i32, color: u32) -> Vec<(i32, i32, i32, i32, i32)> {
 }
 
 #[test]
+fn link_capacity_steps_and_session_start() {
+    let _guard = lock_host();
+    let mut t = device(10, 5, &[]);
+    for (age, cap, pct) in [
+        (4, 40., 120.),
+        (3, 40., 100.),
+        (2, 80., 20.),
+        (0, 80., 100.),
+    ] {
+        t.put(CAP, SLOT - age, Some(cap));
+        t.put(BW, SLOT - age, Some(pct));
+        t.put(TR, SLOT - age, Some(cap * pct / 100.));
+    }
+    t.resize(SLOT - 2, false);
+    let (v, _, full, n, coverage) = cells(&t, None, SLOT, 12, false);
+    assert_eq!(
+        (v[3], v[4], full, n, coverage),
+        (Some(120.), Some(1.), 1, 2, 4)
+    );
+    assert_eq!(cells(&t, None, SLOT, 1, false).3, 1);
+    let mut a = app(vec![t]);
+    a.choose(10, TR.into());
+    a.session_minute = Some(MINUTE - 9);
+    draw(&mut a);
+    assert_eq!(
+        strokes(0, RED),
+        vec![(0, 44, 720, 0, 1), (720, 44, 0, -42, 1), (720, 2, 48, 0, 1)]
+    );
+    assert_eq!(strokes(0, SKY), vec![(723, 2, 0, 83, 1)]);
+    assert!(tip(485).contains("Session start D16 11:51"));
+    assert!(tip(485).contains("Capacity changed to 80"));
+    a.settings.bin = 2;
+    a.session_minute = Some(MINUTE - 480);
+    draw(&mut a);
+    assert!(strokes(0, SKY).is_empty());
+    assert_eq!(strokes(0, RED)[1].0, 744);
+    let t = a.targets.get_mut(&10).unwrap();
+    t.put(CAP, SLOT, Some(20.));
+    t.resize(SLOT, true);
+    assert_eq!(cells(t, None, SLOT, 12, false).3, 0);
+    draw(&mut a);
+    assert_eq!(strokes(0, RED).last().unwrap().1, 65);
+}
+
+#[test]
 fn chart_scale_styles_and_gaps() {
     let _guard = lock_host();
     let mut t = host();

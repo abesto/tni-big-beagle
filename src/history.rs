@@ -7,13 +7,14 @@ pub const WEEK: i32 = KEEP * 7;
 pub const LIMIT: usize = 8 * 1024 * 1024;
 pub const BW: &str = "Bandwidth %";
 pub const TR: &str = "Traversals / tick";
+pub const RESIZE: &str = "Link resize";
 pub const CAP: &str = "Capacity / tick";
 pub const WASTE: &str = "Wasted / tick";
 pub fn fleet(k: &str) -> bool {
     k == BW || k.ends_with("output %")
 }
 pub fn life(k: &str) -> i32 {
-    if fleet(k) {
+    if fleet(k) || k == RESIZE {
         WEEK
     } else {
         KEEP
@@ -64,7 +65,12 @@ impl Series {
         self.live = Some(v);
         self.seen = slot;
         let gap = slot - self.last;
-        if gap == 0 && self.chart.back().is_some_and(|x| *x >= v) {
+        if gap == 0
+            && self
+                .chart
+                .back()
+                .is_some_and(|x| *x == v || (self.key != CAP && *x > v))
+        {
             return;
         }
         #[cfg(block_history)]

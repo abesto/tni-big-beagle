@@ -225,6 +225,15 @@ struct Target {
     capped: bool,
 }
 impl Target {
+    fn full_since(&self) -> i32 {
+        self.find(RESIZE)
+            .map_or(0, |s| s.last + i32::from(s.at(s.last) == Some(1.)))
+    }
+    fn resize(&mut self, slot: i32, mixed: bool) {
+        // One slot can contain traffic at both sizes. Its peak cannot be split.
+        self.put(RESIZE, slot, Some(if mixed { 1. } else { 0. }));
+        self.info.clear();
+    }
     fn title(&self) -> String {
         if self.link {
             self.name.clone()
@@ -336,6 +345,7 @@ struct App {
     ui: Ui,
     tick: u64,
     minute: i32,
+    session_minute: Option<i32>,
     slot: i32,
     paused: bool,
     targets: BTreeMap<u64, Target>,

@@ -3,6 +3,22 @@ fn port(k: &str) -> Option<&str> {
     k.strip_suffix(" rx / min")
         .or_else(|| k.strip_suffix(" tx / min"))
 }
+fn link_limits(t: &Target, first: i32, bin: i32) -> Vec<(i32, f64)> {
+    let mut steps = Vec::new();
+    if t.link {
+        if let Some(cap) = t.find(CAP) {
+            for offset in 0..48 * bin {
+                if let Some(v) = cap.at(first + offset).filter(|v| *v > 0.) {
+                    if steps.last().is_none_or(|&(_, old)| old != v) {
+                        steps.push((offset, v));
+                    }
+                }
+            }
+        }
+    }
+    steps
+}
+
 fn nominal(t: &Target, k: &str) -> Option<f64> {
     let latest = |key: &str| t.find(key)?.live;
     match k {
@@ -148,14 +164,16 @@ pub(super) struct Plot {
     pub full: usize,
 }
 impl Plot {
-    fn tip(&self, key: &str, bin: i32, unit: &str) -> String {
+    fn tip(&self, key: &str, bin: i32, unit: &str, resized: Option<(usize, usize)>) -> String {
         let mut text = format!(
             "{}/{} slots observed   Avg {}{unit}",
             self.n,
             48 * bin,
             fmt(self.avg)
         );
-        if fleet(key) {
+        if let Some((full, seen)) = resized {
+            write!(text, "   Full since resize {full}/{seen}").unwrap();
+        } else if fleet(key) {
             write!(text, "   Full {}/{}", self.full, self.n).unwrap();
         }
         text
@@ -272,12 +290,14 @@ fn direction_specific_chart_stats() {
     t.put(BW, 1, Some(100.));
     let rx = plot(&t, "A rx / min", 2, 1);
     let tx = plot(&t, "A tx / min", 2, 1);
-    assert!(!rx.tip("A rx / min", 1, "").contains("Full"));
+    assert!(!rx.tip("A rx / min", 1, "", None).contains("Full"));
     assert!(tx
-        .tip("A tx / min", 1, "")
+        .tip("A tx / min", 1, "", None)
         .contains("2/48 slots observed   Avg 6"));
     assert_eq!(tx.p95, Some(8.));
-    assert!(plot(&t, BW, 2, 1).tip(BW, 1, "%").contains("Full 1/1"));
+    assert!(plot(&t, BW, 2, 1)
+        .tip(BW, 1, "%", None)
+        .contains("Full 1/1"));
 }
 impl App {
     pub(crate) fn charts(&mut self) {
@@ -349,6 +369,11 @@ impl App {
         if u.order.is_empty() {
             field(53, "Waiting for the first reading…", MUTED, "");
         }
+        let first = self.slot - 48 * bin + 1;
+        let session = self
+            .session_minute
+            .filter(|&m| m >= first * 5 && m <= self.minute);
+        let limits = link_limits(t, first, bin);
         for (index, key) in u.order.iter().enumerate() {
             let pair = port(key);
             let keys = if let Some(p) = pair {
@@ -390,15 +415,29 @@ impl App {
                     }
                 }
             }
+            let uses_capacity = matches!(
+                key.as_str(),
+                TR | WASTE | "Link day high" | "Link average / tick"
+            );
+            let steps = if uses_capacity {
+                limits.as_slice()
+            } else {
+                &[]
+            };
+            let pin_steps = reference
+                .filter(|_| index == 0 && uses_capacity && series.len() > 1)
+                .map(|host| link_limits(host, first, bin))
+                .unwrap_or_default();
             let limit = series[0].4;
             let pinned = series
                 .get(1)
                 .and_then(|s| s.4)
-                .filter(|v| Some(*v) != limit);
+                .filter(|v| Some(*v) != limit || pin_steps != steps);
             let top = series
                 .iter()
                 .flat_map(|s| [s.2.peak, s.4])
                 .flatten()
+                .chain(steps.iter().chain(&pin_steps).map(|&(_, v)| v))
                 .fold(0f64, f64::max);
             let scale = if top > 0. { top } else { 1. };
             let style = match self.settings.style {
@@ -455,12 +494,15 @@ impl App {
                             fmt(p.p95)
                         ),
                         *color,
-                        &p.tip(&keys[j], bin, ""),
+                        &p.tip(&keys[j], bin, "", None),
                     );
                 }
             } else {
                 let p = &series[0].2;
-                let tip = p.tip(key, bin, unit);
+                let resized = (key == BW)
+                    .then(|| t.resized_full(self.slot, 48 * bin))
+                    .flatten();
+                let tip = p.tip(key, bin, unit, resized);
                 let now = if stale(t, key, self.slot) {
                     String::from("Stale")
                 } else {
@@ -524,7 +566,31 @@ impl App {
             let tips = &mut u.tips[index];
             tips.update(self.slot, self.minute, bin, &series);
             for (i, tip) in tips.text.iter().enumerate() {
-                field(440 + index as i32 * 48 + i as i32, "", WHITE, tip);
+                let offset = i as i32 * bin;
+                let mut extra = String::new();
+                if let Some(m) = session.filter(|m| (m / 5 - first) / bin == i as i32) {
+                    write!(extra, "\nSession start {}", stamp(m)).unwrap();
+                }
+                for &(at, v) in steps.iter().skip(1) {
+                    if (offset..offset + bin).contains(&at) {
+                        write!(
+                            extra,
+                            "\n{}  Capacity changed to {}",
+                            stamp((first + at) * 5),
+                            fmt(Some(v))
+                        )
+                        .unwrap();
+                    }
+                }
+                if !extra.is_empty() {
+                    extra.insert_str(0, tip);
+                }
+                field(
+                    440 + index as i32 * 48 + i as i32,
+                    "",
+                    WHITE,
+                    if extra.is_empty() { tip } else { &extra },
+                );
             }
             for (j, (_, color, p, _, _)) in series.iter().enumerate() {
                 let mut prev = None;
@@ -565,13 +631,26 @@ impl App {
                     prev = Some(yy);
                 }
             }
-            if let Some(v) = pinned {
-                line(16, base - (v / scale * 83.) as i32, 768, 0, 1, LILAC)
+            for (current, changes, color) in
+                [(pinned, pin_steps.as_slice(), LILAC), (limit, steps, RED)]
+            {
+                let Some(v) = current else { continue };
+                let y = |value: f64| base - (value / scale * 83.) as i32;
+                let mut x = 16;
+                let mut height = y(changes.first().map_or(v, |s| s.1));
+                for &(at, value) in changes.iter().skip(1) {
+                    let next = 16 + at * 16 / bin;
+                    line(x, height, next - x, 0, 1, color);
+                    line(next, height, 0, y(value) - height, 1, color);
+                    height = y(value);
+                    x = next;
+                }
+                line(x, height, 784 - x, 0, 1, color);
             }
-            if let Some(v) = limit {
-                line(16, base - (v / scale * 83.) as i32, 768, 0, 1, RED)
+            let start = first * 5;
+            if let Some(m) = session {
+                line(16 + (m - start) * 16 / (bin * 5), 2, 0, 83, 1, SKY);
             }
-            let start = (self.slot - 48 * bin + 1) * 5;
             for (j, m) in [start, start + 120 * bin, self.minute]
                 .into_iter()
                 .enumerate()

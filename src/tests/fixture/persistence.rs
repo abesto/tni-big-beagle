@@ -73,6 +73,41 @@ fn advance(a: &mut App, minute: u32, n: usize) {
 }
 
 #[test]
+fn link_resize_survives_save_and_late_replay() {
+    let _guard = host();
+    let ids = [(9, "L1:aa")];
+    let mut a = world(&ids);
+    let t = a.targets.get_mut(&9).unwrap();
+    t.link = true;
+    t.resize(LAST - KEEP - 1, false);
+    t.put(CAP, LAST, Some(80.));
+    a.export();
+    assert_eq!(load(&ids).targets[&9].full_since(), LAST - KEEP - 1);
+    let mut legacy = world(&ids);
+    let t = legacy.targets.get_mut(&9).unwrap();
+    t.link = true;
+    t.put(CAP, LAST - 6, Some(20.));
+    t.put(CAP, LAST - 4, Some(40.));
+    t.put(CAP, LAST - 1, Some(40.));
+    legacy.export();
+    let mut restored = world(&ids);
+    restored.targets.get_mut(&9).unwrap().link = true;
+    restored.import();
+    finish(&mut restored);
+    assert_eq!(restored.targets[&9].full_since(), LAST - 4);
+    a.export();
+    let mut early = world(&ids);
+    let t = early.targets.get_mut(&9).unwrap();
+    t.link = true;
+    t.put(CAP, LAST, Some(40.));
+    early.import();
+    finish(&mut early);
+    let t = &early.targets[&9];
+    assert_eq!(t.full_since(), LAST + 1);
+    assert_eq!(t.find(CAP).unwrap().at(LAST), Some(40.));
+}
+
+#[test]
 fn migration() {
     let _guard = host();
     let mut a = world(&[(9, HOST_ID)]);

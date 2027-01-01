@@ -27,11 +27,11 @@ A network and program monitor for **Tower Networking Inc.** Press **F7** or open
 
 ## Install
 
-Big Beagle **0.3.1** targets **Tower Networking Inc. 0.14.4**. The ZIP includes everything you need to run the mod.
+Big Beagle **0.3.2** targets **Tower Networking Inc. 0.14.4**. The ZIP includes everything you need to run the mod.
 
-1. Close TNI. Download **`big-beagle-0.3.1.zip`** from the [release assets](https://github.com/abesto/tni-big-beagle/releases/tag/v0.3.1). The automatic source archives omit the executable.
+1. Close TNI. Download **`big-beagle-0.3.2.zip`** from the [release assets](https://github.com/abesto/tni-big-beagle/releases/tag/v0.3.2). The automatic source archives omit the executable.
 2. Extract the ZIP into `%APPDATA%\Godot\app_userdata\Tower Networking Inc\mods` on Windows. Check that `entry.elf` and `mod.jsonc` sit directly inside `mods\big-beagle`.
-3. Start TNI and enable **Big Beagle 0.3.1** in your Mod Manager preset. Load a tower and press **F7** or click **Big Beagle** on the primary MobileOS desktop.
+3. Start TNI and enable **Big Beagle 0.3.2** in your Mod Manager preset. Load a tower and press **F7** or click **Big Beagle** on the primary MobileOS desktop.
 
 Click **Close application** to return to the MobileOS desktop. Big Beagle keeps monitoring in the background. It works on disconnected devices and needs no collector server, network bandwidth or Rocket Store purchase.
 
@@ -50,6 +50,8 @@ To find a busy link, select **Links** and sort by **Full**. A link at 30% right 
 | Full | Five-minute slots that reached 100% at least once, divided by observed slots |
 
 For example, **Full 3/12** means three of twelve observed slots hit capacity. A single spike is enough to mark a slot. Full gets warmer as the share increases, from teal to red for network traffic and blue to pink for program output. Hover over a count for the percentage. An asterisk indicates partial coverage. Hover over the peak to check how much data was available.
+
+After you resize a link, **Full** counts only observations at the new size within the selected range. It skips a five-minute slot if Big Beagle saw both sizes during that slot. **Peak** still covers the entire range.
 
 ## Read a device dashboard
 
@@ -76,6 +78,8 @@ Open **Programs** and choose **Hide...** (or **Hidden** if you already hid a pro
 Open a router and click **Pin**, then return to the fleet and select a link. When both have the same metric, Big Beagle overlays the pinned readings in lilac on the first chart. For ports, pinned RX is lilac and pinned TX is pink. Bars sit side by side. **Metrics** lets you search for ports, programs and other counters. Labels below each chart show the in-game day and time at the start, midpoint and latest minute. Hover over a reading for its interval and value.
 
 Charts cover 4, 8, 24 or 48 in-game hours. Each point shows the peak over 5, 10, 30 or 60 minutes respectively. A gap means no observation. In Lines mode, isolated readings appear as dots. A point on the baseline means zero. Chart averages and percentiles summarize five-minute peaks.
+
+The vertical blue line marks the start of your current session. On link charts, the red capacity line steps up or down when Big Beagle detects a resize. Hover over the change to see the in-game time and new capacity.
 
 ## Sampling and saves
 
@@ -106,7 +110,7 @@ bash build.sh
 python3 package.py
 ```
 
-The first build fetches the Godot Sandbox SDK and TNI modding kit. Set `SDK` and `KIT` to use local checkouts. The output is `dist/big-beagle-0.3.1.zip`. See [SDK-LICENSE](SDK-LICENSE) for the bundled SDK license.
+The first build fetches the Godot Sandbox SDK and TNI modding kit. Set `SDK` and `KIT` to use local checkouts. The output is `dist/big-beagle-0.3.2.zip`. See [SDK-LICENSE](SDK-LICENSE) for the bundled SDK license.
 
 For the [regression suite](tests/REGRESSIONS.md), use a full Git clone with the 0.2.1 commit available. The suite extracts that release into `build/legacy` and generates saves using its Lua code. It checks migration, the dashboard, Base64 transport and both ZIPs. The profiler ZIP is for local diagnostics only.
 
@@ -119,7 +123,7 @@ bash tests/check.sh
 
 ## Release
 
-Update `mod/mod.jsonc` and the version references above. Move player-facing changes from Unreleased to a dated section in [CHANGELOG.md](CHANGELOG.md) and update its comparison links. Preview the notes with `python release_notes.py v0.3.1`. Check the MobileOS launcher, history import, save, reload and shutdown in TNI before tagging. Pushing a matching `vMAJOR.MINOR.PATCH` tag runs the suite and publishes only the release ZIP with those notes.
+Update `mod/mod.jsonc` and the version references above. Move player-facing changes from Unreleased to a dated section in [CHANGELOG.md](CHANGELOG.md) and update its comparison links. Preview the notes with `python release_notes.py v0.3.2`. Check the MobileOS launcher, history import, save, reload and shutdown in TNI before tagging. Pushing a matching `vMAJOR.MINOR.PATCH` tag runs the suite and publishes only the release ZIP with those notes.
 
 ## License
 

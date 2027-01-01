@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn link_resize_starts_a_new_full_window() {
+    let _guard = crate::tests::fixture::lock_host();
+    let mut t = Target {
+        link: true,
+        ..Default::default()
+    };
+    t.network(H(1000), H(1000), 1, 0.);
+    assert_eq!(t.full_since(), 0);
+    t.network(H(1106), H(1000), 2, 1000.);
+    assert_eq!(t.full_since(), 2);
+    t.network(H(1106), H(1000), 3, 2000.);
+    assert_eq!(t.full_since(), 2);
+    t.network(H(1000), H(1000), 3, 3100.);
+    assert_eq!(t.full_since(), 4);
+    let cap = t.find(CAP).unwrap();
+    assert_eq!(
+        (cap.at(1), cap.at(2), cap.at(3)),
+        (Some(40.), Some(80.), Some(40.))
+    );
+}
+
+#[test]
 fn capacity_expires_on_timeout_slot_change_or_missing_device() {
     let _guard = crate::tests::fixture::lock_host();
     let mut target = Target::default();
@@ -182,6 +204,19 @@ impl Target {
     fn network(&mut self, o: H, c: H, slot: i32, ms: f64) -> bool {
         let u = num(c, "nbw_used_last_tick");
         let cap = self.bandwidth(if self.link { o } else { c }, slot, ms);
+        let cap = if self.link {
+            cap.filter(|v| *v > 0.)
+        } else {
+            cap
+        };
+        if self.link && cap.is_some() {
+            if let Some(previous) = self.find(CAP) {
+                let old = previous.at(previous.last);
+                if old.is_some_and(|v| v > 0.) && old != cap {
+                    self.resize(slot, previous.last == slot);
+                }
+            }
+        }
         let wasted = num(c, "nbw_wasted_last_tick");
         for (i, (key, value)) in [(BW, ratio(u, cap)), (TR, u), (CAP, cap), (WASTE, wasted)]
             .into_iter()
@@ -862,6 +897,9 @@ impl App {
                 ..Default::default()
             };
             self.scan();
+        }
+        if self.session_minute.is_none() || now < self.minute {
+            self.session_minute = Some(now);
         }
         self.minute = now;
         self.slot = now / 5;

@@ -4,6 +4,17 @@ Big Beagle follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2027-01-01
+
+### Added
+
+- The red line on link charts now steps up or down when capacity changes. Hover over a step to see when Big Beagle detected the resize and what the new capacity was.
+- A vertical blue line on each chart marks when you started or loaded the game.
+
+### Fixed
+
+- Resizing a link starts a fresh **Full** count. If Big Beagle saw both sizes in one five-minute slot, it skips that slot. **Peak** still covers the selected range.
+
 ## [0.3.1] - 2026-12-30
 
 ### Fixed
@@ -75,7 +86,8 @@ To go back, reinstall the Lua version, enable LuaJIT Support and load the backup
 - Sort the fleet by utilization, peaks or saturation. Open a device for historical charts and pin it for comparison.
 - Adjust the sampling budget and save up to four in-game hours of selected readings.
 
-[Unreleased]: https://github.com/abesto/tni-big-beagle/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/abesto/tni-big-beagle/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/abesto/tni-big-beagle/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/abesto/tni-big-beagle/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/abesto/tni-big-beagle/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/abesto/tni-big-beagle/compare/v0.2.0...v0.2.1
