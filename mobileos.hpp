@@ -250,6 +250,7 @@ static void clear_ui()
     generation++;
     painting = false;
     previousMode = 0;
+    searchMode = -1;
     needsRender = false;
     restoreScroll = false;
     pending = 0;

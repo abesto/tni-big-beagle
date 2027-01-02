@@ -361,6 +361,22 @@ static void dashboard()
     gd_field(4, 0, "Scan", 4, "", 0);
     finish(0);
     assert(!prop(4, "disabled").n && tree[scroll]["scroll_vertical"].n == 12);
+    const Str hint = "Network usage over the selected range";
+    for (int pass = 0; pass < 4; ++pass)
+    {
+        beginView();
+        if (pass != 2)
+            gd_field(104, 0xffffff, "50%", 3, hint.data(), hint.size());
+        assert(fields[104].unchanged == (pass == 1));
+        finish(0);
+        assert(bool(prop(104, "visible")) == (pass != 2));
+        assert(prop(104, "tooltip_text").s == hint);
+        assert(prop(104, "text").s == "50%");
+    }
+    beginView();
+    gd_field(104, 0xffffff, "80%", 3, "", 0);
+    finish(0);
+    assert(prop(104, "text").s == "80%" && prop(104, "tooltip_text").s.empty());
     needsRender = false;
     assert(rowReady(resolve(search)));
     gd_query("new", 3);

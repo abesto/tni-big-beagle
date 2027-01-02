@@ -692,3 +692,197 @@ fn dashboard_host_pages_and_filtered_totals() {
     draw(&mut a);
     assert!(text(46).starts_with("1 / 4"));
 }
+
+#[test]
+fn network_refresh_tracks_changes_without_resorting() {
+    let _guard = lock_host();
+    let mut a = app(vec![link()]);
+    a.settings.views[0].filter = 1;
+    draw(&mut a);
+    assert_eq!(text(106), "0/1");
+    let t = a.targets.get_mut(&10).unwrap();
+    t.put(BW, SLOT, Some(100.));
+    t.put(TR, SLOT, Some(80.));
+    draw(&mut a);
+    assert_eq!((text(103), text(106)), ("80 / 80".into(), "1/1".into()));
+    let t = a.targets.get_mut(&10).unwrap();
+    t.put(BW, SLOT, Some(50.));
+    t.put(TR, SLOT, Some(40.));
+    t.info = "Daily cost 97".into();
+    draw(&mut a);
+    assert_eq!(text(104), "50%");
+    assert_eq!(text(105), "100%*");
+    assert!(tip(106).contains("Daily cost 97"));
+    a.settings.horizon = 5;
+    draw(&mut a);
+    assert!(tip(106).contains("1/4032"));
+    a.targets.get_mut(&10).unwrap().resize(SLOT, true);
+    draw(&mut a);
+    assert_eq!(text(106), "--");
+    assert!(tip(106).contains("after resize"));
+    a.slot += 2;
+    draw(&mut a);
+    assert_eq!(text(104), "old");
+    a.slot += a.width();
+    draw(&mut a);
+    assert_eq!(text(105), "--");
+    assert!(!tip(106).contains("after resize"));
+}
+
+#[test]
+fn cached_views_match_fresh_renders() {
+    let _guard = lock_host();
+    let mut server = host();
+    add_program(&mut server, "dns", 4., Some(30.), Some(3.));
+    let mut a = app(vec![
+        server,
+        link(),
+        device(12, 2, &[(BW, 100.), (TR, 20.)]),
+    ]);
+    FIT.set(2);
+    let check = |a: &mut App| {
+        draw(a);
+        let fields = FIELDS.with_borrow(Clone::clone);
+        let lines = LINES.with_borrow(Clone::clone);
+        a.ui.row_text.clear();
+        a.ui.tips = Default::default();
+        for t in a.targets.values_mut() {
+            for s in &mut t.series {
+                *s.plot_cache.get_mut() = None;
+            }
+        }
+        draw(a);
+        assert_eq!(fields, FIELDS.with_borrow(Clone::clone));
+        assert_eq!(lines, LINES.with_borrow(Clone::clone));
+    };
+    a.settings.views[0].filter = 1;
+    check(&mut a);
+    a.ui.page = 1;
+    check(&mut a);
+    for action in [8, 17, 7] {
+        a.action(action);
+        check(&mut a);
+    }
+    for id in [5, 10, 12] {
+        a.choose(id, TR.into());
+        check(&mut a);
+        a.minute += 1;
+        a.session_minute = Some(a.minute);
+        check(&mut a);
+        a.minute += 1;
+        check(&mut a);
+        a.slot += 1;
+        a.minute = a.slot * 5;
+        check(&mut a);
+        a.action(32);
+        check(&mut a);
+    }
+}
+
+#[test]
+#[ignore]
+fn network_refresh_cost() {
+    let _guard = lock_host();
+    let mut a = app((1..=89)
+        .map(|id| {
+            let mut t = device(id, if id % 3 == 0 { 5 } else { 2 }, &[]);
+            for age in (0..WEEK).rev() {
+                t.put(BW, SLOT - age, Some(((age + id as i32) % 110) as f64));
+            }
+            t.put(TR, SLOT, Some(10.));
+            t.put(CAP, SLOT, Some(40.));
+            t
+        })
+        .collect());
+    a.settings.views[0].filter = 1;
+    for h in [0, 3, 5] {
+        a.settings.horizon = h;
+        draw(&mut a);
+        assert_eq!(a.ui.pages[0].len(), 20);
+        for changes in [0, 3, 20] {
+            let start = std::time::Instant::now();
+            for i in 0..500 {
+                for row in a.ui.pages[0].iter().take(changes) {
+                    let t = a.targets.get_mut(&row.id).unwrap();
+                    t.put(TR, SLOT, Some((i % 30) as f64));
+                    t.put(BW, SLOT, Some((i % 30) as f64 * 2.5));
+                }
+                a.render();
+            }
+            println!(
+                "{} slots, {changes} changed rows: {:.1} us/render",
+                a.width(),
+                start.elapsed().as_secs_f64() * 2000.
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn detail_refresh_cost() {
+    let _guard = lock_host();
+    for kind in 2..=6 {
+        let mut t = device(1, kind, &[]);
+        for age in (0..KEEP).rev() {
+            let slot = SLOT - age;
+            for key in [
+                TR,
+                BW,
+                WASTE,
+                RX,
+                TX,
+                "port2 rx / min",
+                "port2 tx / min",
+                "port3 rx / min",
+                "port3 tx / min",
+            ] {
+                t.put(key, slot, Some((age % 40) as f64));
+            }
+            t.put(CAP, slot, Some(if age > 24 { 40. } else { 80. }));
+            let extra: &[&str] = match kind {
+                4 => &["USE inspect-user-packets"],
+                5 => &["Link average / tick", "Link day high"],
+                6 => &[
+                    "dns [1] process_load",
+                    "web [1] process_load",
+                    "voip [1] process_load",
+                ],
+                _ => &[],
+            };
+            for key in extra {
+                t.put(key, slot, Some((age % 30) as f64));
+            }
+        }
+        if kind == 6 {
+            for p in ["dns", "web", "voip"] {
+                add_program(&mut t, p, 3., Some(50.), Some(10.));
+            }
+        }
+        let mut a = app(vec![t]);
+        a.choose(1, TR.into());
+        a.session_minute = Some(MINUTE - 10);
+        a.settings.bin = 12;
+        draw(&mut a);
+        assert_eq!(a.ui.order.len(), 5);
+        for phase in 0..3 {
+            let start = std::time::Instant::now();
+            for i in 0..200 {
+                if phase == 1 {
+                    a.minute = MINUTE + i % 5;
+                }
+                if phase == 2 {
+                    a.slot = SLOT + i % 2;
+                    a.minute = a.slot * 5;
+                }
+                LINES.with_borrow_mut(Vec::clear);
+                a.render();
+            }
+            println!(
+                "{} phase {phase}: {:.1} us",
+                KINDS[kind],
+                start.elapsed().as_secs_f64() * 5000.
+            );
+        }
+    }
+}

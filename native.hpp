@@ -5,12 +5,12 @@ struct Value
     Str text, tip;
     unsigned color = 0xffffff;
     bool visible = false;
-    bool operator==(const Value &) const = default;
 };
 struct Field
 {
     Id id = 0;
     Value last, next;
+    bool unchanged = false;
 };
 struct Stroke
 {
@@ -34,7 +34,7 @@ static size_t segment;
 static constexpr int firstTip = 440;
 static constexpr int strokeBudget = 96;
 static bool painting, built;
-static int previousMode;
+static int previousMode, searchMode = -1;
 static int64_t fleetScroll;
 static bool restoreScroll;
 static void fill(Object o, int l = 0, int t = 0, int r = 0, int b = 0)
@@ -364,7 +364,21 @@ extern "C" void gd_field(int n, unsigned color, const char *p, size_t len, const
         fields[n].next.visible = true;
     }
     else if (n > 0 && n < firstTip)
-        fields[n].next = {Str(p, len), Str(t, m), color, true};
+    {
+        auto &f = fields[n];
+        if (f.last.visible && f.last.color == color && f.last.text == std::string_view(p, len) &&
+            f.last.tip == std::string_view(t, m))
+        {
+            f.unchanged = true;
+            return;
+        }
+        f.unchanged = false;
+        auto &v = f.next;
+        v.text.assign(p, len);
+        v.tip.assign(t, m);
+        v.color = color;
+        v.visible = true;
+    }
 }
 extern "C" void gd_line(int card, int x, int y, int w, int h, int weight, unsigned color)
 {
@@ -373,10 +387,8 @@ extern "C" void gd_line(int card, int x, int y, int w, int h, int weight, unsign
 }
 static void beginView()
 {
-    for (int i = 0; i < firstTip; ++i)
-        fields[i].next = {};
-    for (size_t i = firstTip; i < std::size(fields); ++i)
-        fields[i].next.visible = false;
+    for (auto &f : fields)
+        f.unchanged = f.next.visible = false;
     for (auto &p : plots)
         p.next.clear();
 }
@@ -388,11 +400,15 @@ extern "C" void gd_finish(int mode, bool programs, bool reset)
     previousMode = mode;
     if (reset && !restoreScroll)
         resolve(mode == 1 ? detailId : scroll).set("scroll_vertical", 0);
-    if (mode != 1)
+    int prompt = mode == 0 && programs ? 4 : mode;
+    if (mode != 1 && searchMode != prompt)
+    {
+        searchMode = prompt;
         resolve(search).set("placeholder_text", mode == 3   ? "Find a program"
                                                 : mode == 2 ? "Find a metric or program"
                                                 : programs  ? "Program, model or @address"
                                                             : "Find model or @address");
+    }
     fieldIndex = segment = 0;
     cardIndex = mode == 1 ? 0 : 5;
     painting = true;
@@ -411,12 +427,12 @@ static void paintFields(int end, int budget)
         }
         auto &f = fields[fieldIndex++];
         auto &v = f.next;
-        if (!f.id || f.last == v)
+        if (!f.id || f.unchanged || (!v.visible && !f.last.visible))
             continue;
         auto o = resolve(f.id);
         if (!o.is_valid())
             continue;
-        if (&f == &fields[4] && f.last.text != v.text)
+        if (&f == &fields[4] && v.visible && f.last.text != v.text)
             o.set("disabled", v.text.starts_with("Load"));
         if (f.last.visible != v.visible)
             o.set("visible", v.visible);
@@ -429,7 +445,10 @@ static void paintFields(int end, int budget)
             if (v.tip != f.last.tip || !f.last.visible)
                 o.set("tooltip_text", v.tip);
         }
-        f.last = std::move(v);
+        if (v.visible)
+            std::swap(f.last, v);
+        else
+            f.last.visible = false;
         budget -= 2;
     }
 }
@@ -453,7 +472,7 @@ static void paint()
             for (auto &p : plots)
                 conceal(p);
         }
-        paintFields(firstTip, fields[50].next.visible ? 192 : 48);
+        paintFields(firstTip, cardIndex == 0 ? 192 : 48);
         if (fieldIndex < firstTip)
             return;
         if (!fields[50].last.visible)

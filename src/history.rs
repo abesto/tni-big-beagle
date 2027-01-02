@@ -33,6 +33,8 @@ pub struct Series {
     pub(crate) blocks: binary::blocks::Blocks,
     chart: VecDeque<f64>,
     flags: VecDeque<u8>,
+    // The selected range and a resized link's shorter Full window can alternate.
+    counts: [core::cell::Cell<(u16, u16, u16)>; 2],
     peaks: VecDeque<(i32, f64)>,
     #[cfg(reuse_choice)]
     pub(crate) choice: core::cell::Cell<Option<(i32, usize)>>,
@@ -86,13 +88,32 @@ impl Series {
             self.chart.push_back(v);
         }
         if fleet(&self.key) {
+            let mark = if v >= 100. { b'F' } else { b'o' };
+            // Slide the two active windows before the oldest flag is evicted.
+            if gap == 1 || (gap == 0 && self.flags.back() != Some(&mark)) {
+                for cache in &mut self.counts {
+                    let (len, full, seen) = cache.get_mut();
+                    if *len == 0 {
+                        continue;
+                    }
+                    let leaving = if gap == 0 {
+                        self.flags[self.flags.len() - 1]
+                    } else {
+                        self.flags[self.flags.len() - *len as usize]
+                    };
+                    *full = *full - u16::from(leaving == b'F') + u16::from(mark == b'F');
+                    *seen = *seen - u16::from(leaving != b'-') + 1;
+                }
+            } else if gap != 0 {
+                self.counts = Default::default();
+            }
             if self.last >= 0 {
                 advance(&mut self.flags, gap, WEEK, b'-');
             }
             if gap == 0 {
                 self.flags.pop_back();
             }
-            self.flags.push_back(if v >= 100. { b'F' } else { b'o' });
+            self.flags.push_back(mark);
             while self.peaks.front().is_some_and(|p| p.0 <= slot - WEEK) {
                 self.peaks.pop_front();
             }
@@ -110,16 +131,28 @@ impl Series {
             return (None, 0, 0);
         }
         let n = (width - (slot - self.last)).max(0) as usize;
-        let (mut full, mut seen) = (0, 0);
-        for &b in self.flags.iter().rev().take(n) {
-            full += usize::from(b == b'F');
-            seen += usize::from(b != b'-');
-        }
+        let n = n.min(self.flags.len());
+        let (full, seen) = self.count_flags(n);
         (
             self.peaks.iter().find(|p| p.0 > slot - width).map(|p| p.1),
             full,
             seen,
         )
+    }
+    fn count_flags(&self, n: usize) -> (usize, usize) {
+        for entry in &self.counts {
+            let (len, full, seen) = entry.get();
+            if len as usize == n {
+                return (full as usize, seen as usize);
+            }
+        }
+        let (mut full, mut seen) = (0, 0);
+        for &mark in self.flags.iter().rev().take(n) {
+            full += usize::from(mark == b'F');
+            seen += usize::from(mark != b'-');
+        }
+        self.counts[1].set(self.counts[0].replace((n as u16, full as u16, seen as u16)));
+        (full, seen)
     }
     fn chart_len(&self) -> usize {
         #[cfg(block_history)]
@@ -509,4 +542,23 @@ pub fn decode(line: &str, ver: u8, now: i32) -> Option<(&str, Series)> {
         a.packed = format!("{}\n", line.split_once('\t')?.1).into_bytes();
     }
     Some((id, a))
+}
+
+#[test]
+fn rolling_counts_match_history_after_eviction_and_gaps() {
+    let mut s = Series::new(BW);
+    for slot in (0..WEEK + 40).chain([WEEK + 43, WEEK * 3]) {
+        for value in [30., if slot % 3 == 0 { 110. } else { 60. }] {
+            s.put(slot, value);
+            for width in [288, WEEK] {
+                let (_, full, seen) = s.recent(slot, width);
+                let mut expected = (0, 0);
+                for &flag in s.flags.iter().rev().take(width as usize) {
+                    expected.0 += usize::from(flag == b'F');
+                    expected.1 += usize::from(flag != b'-');
+                }
+                assert_eq!((full, seen), expected, "slot {slot}, width {width}");
+            }
+        }
+    }
 }

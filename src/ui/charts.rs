@@ -105,51 +105,116 @@ pub(crate) struct PlotCache {
     plot: Plot,
 }
 
+// All five charts share these ranges. Format only the labels needed this frame.
+struct Axis {
+    slot: i32,
+    minute: i32,
+    bin: i32,
+    labels: [String; 48],
+}
+impl Axis {
+    fn new(slot: i32, minute: i32, bin: i32) -> Self {
+        Self {
+            slot,
+            minute,
+            bin,
+            labels: core::array::from_fn(|_| String::new()),
+        }
+    }
+    fn label(&mut self, i: usize) -> &str {
+        let text = &mut self.labels[i];
+        if text.is_empty() {
+            let end = self.slot - (47 - i as i32) * self.bin;
+            write!(
+                text,
+                "{} \u{2013} {}",
+                stamp((end - self.bin + 1) * 5),
+                stamp((end * 5 + 4).min(self.minute))
+            )
+            .unwrap();
+        }
+        text
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Tips {
     clock: (i32, i32, i32),
+    session: Option<i32>,
+    steps: Vec<(i32, f64)>,
     columns: Vec<(String, [Option<f64>; 48])>,
     text: Vec<String>,
 }
 
 type Trace = (String, u32, Plot, Option<f64>, Option<f64>);
 impl Tips {
-    fn update(&mut self, slot: i32, minute: i32, bin: i32, series: &[Trace]) {
-        let clock = (slot, minute, bin);
-        if self.clock == clock
-            && self.columns.len() == series.len()
-            && self
+    fn update(
+        &mut self,
+        axis: &mut Axis,
+        series: &[Trace],
+        session: Option<i32>,
+        steps: &[(i32, f64)],
+    ) {
+        let (slot, minute, bin) = (axis.slot, axis.minute, axis.bin);
+        let (prev_slot, prev_minute, prev_bin) = self.clock;
+        let reset = prev_slot != slot
+            || prev_bin != bin
+            || self.session != session
+            || self.steps != steps
+            || self.columns.len() != series.len()
+            || self
                 .columns
                 .iter()
                 .zip(series)
-                .all(|((name, bins), s)| *name == s.0 && *bins == s.2.bins)
-        {
-            return;
-        }
-        self.clock = clock;
-        self.columns.truncate(series.len());
-        for (i, s) in series.iter().enumerate() {
-            if let Some((name, bins)) = self.columns.get_mut(i) {
-                name.clone_from(&s.0);
-                *bins = s.2.bins;
-            } else {
-                self.columns.push((s.0.clone(), s.2.bins));
-            }
-        }
+                .any(|((name, _), trace)| *name != trace.0);
         self.text.resize_with(48, String::new);
+        let first = slot - 48 * bin + 1;
         for (i, tip) in self.text.iter_mut().enumerate() {
-            let end = slot - (47 - i as i32) * bin;
-            tip.clear();
-            write!(
-                tip,
-                "{} – {}",
-                stamp((end - bin + 1) * 5),
-                stamp((end * 5 + 4).min(minute))
-            )
-            .unwrap();
-            for (name, bins) in &self.columns {
-                write!(tip, "\n{}  {}", name, fmt(bins[i])).unwrap();
+            if !reset
+                && (i != 47 || minute == prev_minute)
+                && self
+                    .columns
+                    .iter()
+                    .zip(series)
+                    .all(|((_, bins), trace)| bins[i] == trace.2.bins[i])
+            {
+                continue;
             }
+            let offset = i as i32 * bin;
+            let start = first + offset;
+            tip.clear();
+            tip.push_str(axis.label(i));
+            for (name, _, plot, _, _) in series {
+                write!(tip, "\n{}  {}", name, fmt(plot.bins[i])).unwrap();
+            }
+            if let Some(m) = session.filter(|m| (start..start + bin).contains(&(m / 5))) {
+                write!(tip, "\nSession start {}", stamp(m)).unwrap();
+            }
+            for &(at, v) in steps.iter().skip(1) {
+                if (offset..offset + bin).contains(&at) {
+                    write!(
+                        tip,
+                        "\n{}  Capacity changed to {}",
+                        stamp((first + at) * 5),
+                        fmt(Some(v))
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        self.clock = (slot, minute, bin);
+        self.session = session;
+        if reset {
+            self.steps.clear();
+            self.steps.extend_from_slice(steps);
+            self.columns
+                .resize_with(series.len(), || (String::new(), [None; 48]));
+        }
+        for ((name, bins), trace) in self.columns.iter_mut().zip(series) {
+            if reset {
+                name.clone_from(&trace.0);
+            }
+            *bins = trace.2.bins;
         }
     }
 }
@@ -198,12 +263,12 @@ pub(super) fn plot(t: &Target, k: &str, slot: i32, bin: i32) -> Plot {
             return c.plot.clone();
         }
     }
-    let mut data = vec![];
+    let mut data = Vec::with_capacity((48 * bin) as usize);
     let mut bins = [None::<f64>; 48];
     let mut full = 0;
     let tracks_full = fleet(k);
     if let Some(s) = source {
-        for age in 0..48 * bin {
+        for age in (slot - s.last).max(0)..48 * bin {
             if let Some(v) = s
                 .at(slot - age)
                 .filter(|v| k != "Link average / tick" || *v >= 0.)
@@ -217,13 +282,18 @@ pub(super) fn plot(t: &Target, k: &str, slot: i32, bin: i32) -> Plot {
             }
         }
     }
-    data.sort_unstable_by(f64::total_cmp);
     let n = data.len();
+    let peak = data.iter().copied().reduce(f64::max);
+    let p95 = (n > 0).then(|| {
+        *data
+            .select_nth_unstable_by((n * 95).div_ceil(100) - 1, f64::total_cmp)
+            .1
+    });
     let result = Plot {
         bins,
-        peak: data.last().copied(),
+        peak,
         avg: (n > 0).then(|| data.iter().sum::<f64>() / n as f64),
-        p95: (n > 0).then(|| data[(n * 95).div_ceil(100) - 1]),
+        p95,
         n,
         full,
     };
@@ -270,15 +340,15 @@ fn tooltip_cache_tracks_reference_and_clock() {
         None,
         None,
     )];
-    tips.update(50, 250, 1, &traces);
+    tips.update(&mut Axis::new(50, 250, 1), &traces, None, &[]);
     let initial = tips.text.clone();
-    tips.update(50, 250, 1, &traces);
+    tips.update(&mut Axis::new(50, 250, 1), &traces, None, &[]);
     assert_eq!(initial, tips.text);
-    tips.update(50, 251, 1, &traces);
+    tips.update(&mut Axis::new(50, 251, 1), &traces, None, &[]);
     assert_ne!(initial[47], tips.text[47]);
     traces[0].0 = "Reference".into();
     traces[0].2.bins[46] = Some(99.);
-    tips.update(50, 251, 1, &traces);
+    tips.update(&mut Axis::new(50, 251, 1), &traces, None, &[]);
     assert!(tips.text[46].contains("Reference  99"));
 }
 #[test]
@@ -374,6 +444,7 @@ impl App {
             .session_minute
             .filter(|&m| m >= first * 5 && m <= self.minute);
         let limits = link_limits(t, first, bin);
+        let mut axis = Axis::new(self.slot, self.minute, bin);
         for (index, key) in u.order.iter().enumerate() {
             let pair = port(key);
             let keys = if let Some(p) = pair {
@@ -564,33 +635,9 @@ impl App {
                 gd_line(index as i32, x - 16, y, w, h, weight, c)
             };
             let tips = &mut u.tips[index];
-            tips.update(self.slot, self.minute, bin, &series);
+            tips.update(&mut axis, &series, session, steps);
             for (i, tip) in tips.text.iter().enumerate() {
-                let offset = i as i32 * bin;
-                let mut extra = String::new();
-                if let Some(m) = session.filter(|m| (m / 5 - first) / bin == i as i32) {
-                    write!(extra, "\nSession start {}", stamp(m)).unwrap();
-                }
-                for &(at, v) in steps.iter().skip(1) {
-                    if (offset..offset + bin).contains(&at) {
-                        write!(
-                            extra,
-                            "\n{}  Capacity changed to {}",
-                            stamp((first + at) * 5),
-                            fmt(Some(v))
-                        )
-                        .unwrap();
-                    }
-                }
-                if !extra.is_empty() {
-                    extra.insert_str(0, tip);
-                }
-                field(
-                    440 + index as i32 * 48 + i as i32,
-                    "",
-                    WHITE,
-                    if extra.is_empty() { tip } else { &extra },
-                );
+                field(440 + index as i32 * 48 + i as i32, "", WHITE, tip);
             }
             for (j, (_, color, p, _, _)) in series.iter().enumerate() {
                 let mut prev = None;

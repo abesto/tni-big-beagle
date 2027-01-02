@@ -125,6 +125,64 @@ struct Row {
     title: String,
     header: bool,
 }
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    Old,
+    Number(Option<f64>),
+    Used(Option<f64>, Option<f64>),
+    Percent(Option<f64>, bool),
+    Full(usize, usize),
+}
+
+impl Reading {
+    fn render(self) -> String {
+        match self {
+            Self::Old => "old".into(),
+            Self::Number(v) => fmt(v),
+            Self::Used(v, cap) => format!("{} / {}", fmt(v), fmt(cap)),
+            Self::Percent(v, false) => pct(v),
+            Self::Percent(v, true) => format!("{}*", pct(v)),
+            Self::Full(_, 0) => "--".into(),
+            Self::Full(f, n) => format!("{f}/{n}"),
+        }
+    }
+}
+
+#[derive(Default)]
+struct RowText {
+    tip: String,
+    details: String,
+    cells: [(Option<Reading>, String); 5],
+    summary: Option<(usize, usize, usize, i32, i32)>,
+}
+
+impl RowText {
+    fn describe(&mut self, f: usize, n: usize, coverage: usize, width: i32, since: i32) {
+        let summary = Some((f, n, coverage, width, since));
+        if self.summary != summary {
+            self.summary = summary;
+            self.details.clear();
+            write!(
+                self.details,
+                "{}\n{}/{} slots observed   |   {f} full",
+                self.tip, coverage, width
+            )
+            .unwrap();
+            if n > 0 {
+                write!(self.details, " ({})", pct(Some(100. * f as f64 / n as f64))).unwrap();
+            }
+            if since > 0 {
+                write!(
+                    self.details,
+                    "\nFull from {} after resize. Peak covers the selected range.",
+                    stamp(since * 5)
+                )
+                .unwrap();
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Ui {
     pub target: u64,
@@ -139,6 +197,7 @@ pub struct Ui {
     page: usize,
     size: usize,
     pages: Vec<Vec<Row>>,
+    row_text: Vec<RowText>,
     key: String,
     pub(super) order: Vec<String>,
     tips: [charts::Tips; 5],
@@ -147,6 +206,7 @@ pub struct Ui {
     copy_ok: bool,
     total: usize,
     eligible_programs: usize,
+    hosts: usize,
 }
 #[cfg(test)]
 impl Ui {
@@ -446,10 +506,14 @@ impl App {
                             header: false,
                         });
                     }
-                } else if visible && matches(&t.title()) {
+                } else if visible {
+                    let title = t.title();
+                    if !matches(&title) {
+                        continue;
+                    }
                     rows.push(Row {
                         id: t.id,
-                        title: t.title(),
+                        title,
                         ..Default::default()
                     });
                 }
@@ -504,6 +568,7 @@ impl App {
                 }
                 groups.entry(r.id).or_default().push(r);
             }
+            self.ui.hosts = groups.len();
             let mut page = vec![];
             for id in order {
                 let group = groups.remove(&id).unwrap();
@@ -670,7 +735,8 @@ impl App {
         if self.ui.refresh {
             self.rebuild();
         }
-        let u = &self.ui;
+        let horizon = self.width();
+        let u = &mut self.ui;
         let filter = KINDS[view.filter];
         if simple {
             if mode == 2 {
@@ -804,13 +870,7 @@ impl App {
                 .map(Target::title)
                 .unwrap_or_default()
         } else if grouped {
-            let hosts = u
-                .pages
-                .iter()
-                .flatten()
-                .map(|r| r.id)
-                .collect::<alloc::collections::BTreeSet<_>>()
-                .len();
+            let hosts = u.hosts;
             format!("{filter}   |   {hosts} hosts   |   {} programs", u.total)
         } else {
             let count = if programs {
@@ -862,6 +922,9 @@ impl App {
             field(48, "No matching readings", WHITE, "");
             return;
         };
+        if u.row_text.len() < page.len() {
+            u.row_text.resize_with(page.len(), RowText::default);
+        }
         for (i, r) in page.iter().enumerate() {
             let base = 100 + 8 * i as i32;
             show(base);
@@ -884,76 +947,81 @@ impl App {
                 continue;
             };
             let p = program(t, r);
-            let title = if grouped && !r.header {
-                format!("    {}", p.map_or(&r.title, |p| &p.name))
-            } else {
-                r.title.clone()
-            };
-            let tip = if simple {
-                metric_tip(&r.title).into()
-            } else {
-                format!("{}\n{}", t.title(), t.info)
-            };
-            field(name, &title, if r.header { SEA } else { WHITE }, &tip);
             if simple {
+                field(name, &r.title, WHITE, metric_tip(&r.title));
                 field(name + 1, &metric(t, &r.title, self.slot), SKY, &r.title);
                 continue;
             }
+            let text = &mut u.row_text[i];
+            let host;
+            let title = if programs {
+                host = t.title();
+                &host
+            } else {
+                &r.title
+            };
+            if text.tip.split_once('\n') != Some((title.as_str(), t.info.as_str())) {
+                text.tip.clear();
+                write!(text.tip, "{title}\n{}", t.info).unwrap();
+                text.summary = None;
+            }
+            let indented;
+            let label = if grouped && !r.header {
+                indented = format!("    {}", p.map_or(&r.title, |p| &p.name));
+                &indented
+            } else {
+                &r.title
+            };
+            field(name, label, if r.header { SEA } else { WHITE }, &text.tip);
             if r.header {
                 let v = t.val(BW, self.slot);
                 field(
                     name + 1,
                     &format!("Net {}", metric(t, BW, self.slot)),
                     tone(v),
-                    &tip,
+                    &text.tip,
                 );
                 continue;
             }
-            let (v, cap, f, n, coverage) = cells(t, p, self.slot, self.width(), u.load);
+            let (v, cap, f, n, coverage) = cells(t, p, self.slot, horizon, u.load);
             let (used, percent) = row_keys(p, u.load);
-            let mut details = format!(
-                "{tip}\n{coverage}/{} slots observed   |   {f} full",
-                self.width()
-            );
-            if n > 0 {
-                write!(details, " ({})", pct(Some(100. * f as f64 / n as f64))).unwrap();
-            }
-            if t.link && t.full_since() > self.slot - self.width() && t.full_since() > 0 {
-                write!(
-                    details,
-                    "\nFull from {} after resize. Peak covers the selected range.",
-                    stamp(t.full_since() * 5)
-                )
-                .unwrap();
-            }
-            let vals = [
-                if v[1].is_none() && stale(t, used, self.slot) {
-                    "old".into()
-                } else if programs && u.load {
-                    fmt(v[1])
+            let extra = if programs { BW } else { WASTE };
+            let since = if t.link { t.full_since() } else { 0 };
+            let since = if since > self.slot - horizon {
+                since
+            } else {
+                0
+            };
+            text.describe(f, n, coverage, horizon, since);
+            let current = |value: Option<f64>, key: &str, reading| {
+                if value.is_none() && stale(t, key, self.slot) {
+                    Reading::Old
                 } else {
-                    format!("{} / {}", fmt(v[1]), fmt(cap))
-                },
-                if v[2].is_none() && stale(t, percent, self.slot) {
-                    "old".into()
-                } else {
-                    pct(v[2])
-                },
-                format!(
-                    "{}{}",
-                    pct(v[3]),
-                    if coverage > 0 && coverage < self.width() as usize {
-                        "*"
+                    reading
+                }
+            };
+            let readings = [
+                current(
+                    v[1],
+                    used,
+                    if programs && u.load {
+                        Reading::Number(v[1])
                     } else {
-                        ""
-                    }
+                        Reading::Used(v[1], cap)
+                    },
                 ),
-                if n == 0 {
-                    "--".into()
-                } else {
-                    format!("{f}/{n}")
-                },
-                metric(t, if programs { BW } else { WASTE }, self.slot),
+                current(v[2], percent, Reading::Percent(v[2], false)),
+                Reading::Percent(v[3], coverage > 0 && coverage < horizon as usize),
+                Reading::Full(f, n),
+                current(
+                    v[5],
+                    extra,
+                    if programs {
+                        Reading::Percent(v[5], false)
+                    } else {
+                        Reading::Number(v[5])
+                    },
+                ),
             ];
             let colors = [
                 WHITE,
@@ -970,7 +1038,13 @@ impl App {
             ];
             for j in 1..6 {
                 if mask[j] {
-                    field(name + j as i32, &vals[j - 1], colors[j - 1], &details);
+                    let (old, label) = &mut text.cells[j - 1];
+                    let reading = readings[j - 1];
+                    if *old != Some(reading) {
+                        *label = reading.render();
+                        *old = Some(reading);
+                    }
+                    field(name + j as i32, label, colors[j - 1], &text.details);
                 }
             }
         }
